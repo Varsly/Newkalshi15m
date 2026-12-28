@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: xrp-kalshi-live-feed
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: KALSHI_API_KEY_ID
+        sync: false
+      - key: KALSHI_PRIVATE_KEY
+        sync: false

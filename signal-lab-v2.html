@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XRP Kalshi Signal Lab v2</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1020;--panel:#141d30;--line:#2b3854;--muted:#a9b6cc;--green:#30d69a;--red:#ff6177;--yellow:#f3c45c;--blue:#7faaff}
+*{box-sizing:border-box}body{margin:0;padding:14px;background:var(--bg);color:#f0f4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif;max-width:940px;margin:auto}
+h1{font-size:24px;margin:3px 0}h2{font-size:18px;margin:0 0 12px}p{color:var(--muted);line-height:1.5}.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:15px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+label{display:block;font-size:12px;color:var(--muted);margin:0 0 6px}input,select,button{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:#0b1324;color:white;font-size:16px}
+button{background:#3159a6;border:0;font-weight:700;margin-top:10px;cursor:pointer}.secondary{background:#27344e}
+.signal{font-size:28px;font-weight:900;text-align:center;padding:15px;border-radius:12px;background:#0b1324}.green{color:var(--green)}.red{color:var(--red)}.yellow{color:var(--yellow)}
+.metric{font-size:20px;font-weight:750}.small{font-size:12px}.status{padding:10px;background:#0b1324;border-radius:9px;color:var(--muted);font-size:13px}
+a{color:var(--blue)}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
+ul{color:var(--muted);line-height:1.65;padding-left:20px}.pill{display:inline-block;padding:4px 8px;border-radius:20px;background:#263651;font-size:12px}
+@media(max-width:500px){body{padding:9px}.grid.three{grid-template-columns:1fr 1fr}.metric{font-size:17px}}
+</style></head><body>
+<h1>⚡ XRP Kalshi Signal Lab v2</h1><p class="small">Mobile-first live monitor · experimental probability model · paper-trading ledger</p>
+<div class="card"><div class="status" id="feed">Feed status: not connected. Load market data or enter values manually.</div>
+<button onclick="loadMarket()">Try loading active Kalshi XRP 15m market</button>
+<button class="secondary" onclick="loadXrp()">Try loading XRP spot quote</button>
+<p class="small">Public API calls may be blocked by browser CORS. If so, use the links below and enter the numbers. No API key or trading credentials are requested.</p>
+<p class="small"><a href="https://external-api-read.kalshi.com/trade-api/v2/markets?series_ticker=KXXRP15M&status=open" target="_blank">Kalshi open contracts</a> · <a href="https://www.cfbenchmarks.com/data/indices/xrpusd_rti" target="_blank">CF XRP index</a> · <a href="https://docs.kalshi.com/" target="_blank">Kalshi API docs</a></p></div>
+<div class="card"><h2>Live contract & price inputs</h2><div class="grid">
+<div><label>Opening strike (USD)</label><input id="strike" type="number" step=".0001" placeholder="locked opening level"></div>
+<div><label>Current CF index / XRP (USD)</label><input id="price" type="number" step=".0001" placeholder="current"></div>
+<div><label>Price 1 min ago</label><input id="p1" type="number" step=".0001"></div>
+<div><label>Price 3 min ago</label><input id="p3" type="number" step=".0001"></div>
+<div><label>Price 5 min ago</label><input id="p5" type="number" step=".0001"></div>
+<div><label>Minutes remaining</label><input id="mins" type="number" min="0" max="15" step=".1" value="5"></div>
+<div><label>UP buy quote (¢)</label><input id="up" type="number" min="1" max="99" value="50"></div>
+<div><label>DOWN buy quote (¢)</label><input id="down" type="number" min="1" max="99" value="50"></div>
+<div><label>Recent range / volatility (USD, optional)</label><input id="vol" type="number" step=".0001" placeholder="5m high-low range"></div>
+<div><label>Estimated fee (¢ per contract)</label><input id="fee" type="number" step=".1" value="1.8"></div>
+</div><button onclick="analyze()">Calculate signal</button></div>
+<div class="card"><div id="signal" class="signal yellow">WAIT FOR INPUTS</div><div class="grid three" style="margin-top:12px">
+<div><label>UP estimated probability</label><div id="pu" class="metric">—</div></div><div><label>DOWN estimated probability</label><div id="pd" class="metric">—</div></div><div><label>Time / strike position</label><div id="position" class="metric">—</div></div>
+<div><label>1m momentum</label><div id="m1" class="metric">—</div></div><div><label>3m momentum</label><div id="m3" class="metric">—</div></div><div><label>5m momentum</label><div id="m5" class="metric">—</div></div>
+<div><label>UP expected value (¢)</label><div id="evu" class="metric">—</div></div><div><label>DOWN expected value (¢)</label><div id="evd" class="metric">—</div></div><div><label>Signal strength</label><div id="strength" class="metric">—</div></div></div>
+<p id="explain">This is a transparent, unvalidated heuristic. Do not treat its probability estimate as a reliable forecast until we calibrate it on historical CF index settlement data.</p></div>
+<div class="card"><h2>Paper-trade log</h2><p class="small">Log the signal, chosen side, entry cost, and settled result. Results here are stored only in this page session; download a CSV to keep them.</p>
+<div class="grid"><div><label>Market ticker / round</label><input id="ticker" placeholder="KXXRP15M-..."></div><div><label>Signal / side</label><select id="side"><option>UP</option><option>DOWN</option><option>NO TRADE</option></select></div><div><label>Entry price (¢)</label><input id="entry" type="number" min="1" max="99" value="50"></div><div><label>Contracts</label><input id="qty" type="number" min="1" value="1"></div><div><label>Outcome</label><select id="outcome"><option value="pending">Pending</option><option value="win">Win</option><option value="loss">Loss</option><option value="void">Void</option></select></div><div><label>Notes</label><input id="notes" placeholder="signal reason"></div></div><button onclick="addTrade()">Add to log</button><button class="secondary" onclick="downloadLog()">Download CSV</button><div id="ledger" style="overflow:auto;margin-top:12px"></div><div class="grid"><div><label>Recorded trades</label><div class="metric" id="n">0</div></div><div><label>Win rate (graded)</label><div class="metric" id="wr">—</div></div><div><label>Paper net P&amp;L (¢, before fees if not entered)</label><div class="metric" id="pnl">0</div></div><div><label>Current drawdown (¢)</label><div class="metric" id="dd">0</div></div></div></div>
+<div class="card"><h2>How to use responsibly</h2><ul><li>Verify exact market rules: 15m UP/DOWN settles from the CF Benchmarks index averages around opening and closing, and tie resolves UP/YES under the series terms. <a href="https://help.kalshi.com/en/articles/13823838-crypto-markets">Kalshi crypto rules</a></li><li>Spot quotes are proxies, not settlement truth. If you cannot obtain the CF index and matching contract strike/time, skip the trade.</li><li>Do not use martingale or double after losses. No signal means no trade.</li><li>Paper-trade at least 100+ signals with realistic fills, spread, and fees; check profit factor and drawdown, not win rate alone.</li><li>This app does not place orders, store account credentials, or guarantee profits.</li></ul></div>
+<script>
+let trades=[];
+async function loadMarket(){let s=document.getElementById('feed');s.textContent='Trying Kalshi public endpoint…';try{
+let r=await fetch('https://external-api-read.kalshi.com/trade-api/v2/markets?series_ticker=KXXRP15M&status=open');if(!r.ok)throw Error('HTTP '+r.status);let j=await r.json();let ms=j.markets||[];if(!ms.length)throw Error('No open contracts returned');
+let m=ms.find(x=>x.status==='active')||ms[0];s.textContent='Loaded market: '+m.ticker+' · '+(m.title||'XRP 15m')+' · status '+m.status;
+if(m.floor_strike!==undefined)document.getElementById('strike').value=m.floor_strike;
+if(m.yes_ask!==undefined)document.getElementById('up').value=Math.round(m.yes_ask*100);
+if(m.no_ask!==undefined)document.getElementById('down').value=Math.round(m.no_ask*100);
+document.getElementById('ticker').value=m.ticker;
+}catch(e){s.textContent='Browser fetch failed: '+e.message+'. Likely CORS/network restriction. Open the public market link or enter data manually.'}}
+async function loadXrp(){let s=document.getElementById('feed');s.textContent='Trying public Coinbase XRP-USD ticker…';try{let r=await fetch('https://api.exchange.coinbase.com/products/XRP-USD/ticker');if(!r.ok)throw Error('HTTP '+r.status);let j=await r.json();document.getElementById('price').value=j.price;s.textContent='Spot quote loaded from Coinbase XRP-USD. This is not the CF settlement index; use only as proxy and enter historical points manually.';}catch(e){s.textContent='Spot quote fetch failed: '+e.message+'. Enter current price manually.'}}
+function analyze(){let g=id=>Number(document.getElementById(id).value),s=g('strike'),p=g('price'),a=g('p1'),b=g('p3'),c=g('p5'),t=g('mins'),u=g('up'),d=g('down'),fee=g('fee'),vol=g('vol');
+if(!s||!p||!a||!b||!c){signal.textContent='NEED PRICE DATA';signal.className='signal yellow';return}
+let gap=(p-s)/s*10000,m1=(p-a)/a*10000,m3=(p-b)/b*10000,m5=(p-c)/c*10000;
+let mom=.48*m1+.32*(m3/3)+.20*(m5/5);let dist=gap;
+let z=(dist*.55+mom*.45);let confidence=50+Math.min(18,Math.abs(z)*1.5);let upProb=z>=0?confidence:100-confidence;upProb=Math.max(50,Math.min(68,upProb));let downProb=100-upProb;
+let evUp=upProb-u-fee,evDown=downProb-d-fee;let bias=z>0?'UP':z<0?'DOWN':'NEUTRAL';let sig='NO TRADE',cl='yellow';
+if(t>1.5&&Math.abs(z)>2){sig=bias+' BIAS';cl=bias==='UP'?'green':'red'}
+if(bias==='UP'&&evUp>=5&&upProb>=58){sig='UP · VALUE CANDIDATE';cl='green'}else if(bias==='DOWN'&&evDown>=5&&downProb>=58){sig='DOWN · VALUE CANDIDATE';cl='red'}
+signal.textContent=sig;signal.className='signal '+cl;pu.textContent=upProb.toFixed(1)+'%';pd.textContent=downProb.toFixed(1)+'%';position.textContent=(gap>=0?'+':'')+gap.toFixed(1)+' bps';m1.textContent=(m1>=0?'+':'')+m1.toFixed(1)+' bps';m3.textContent=(m3>=0?'+':'')+m3.toFixed(1)+' bps';m5.textContent=(m5>=0?'+':'')+m5.toFixed(1)+' bps';evu.textContent=(evUp>=0?'+':'')+evUp.toFixed(1);evd.textContent=(evDown>=0?'+':'')+evDown.toFixed(1);strength.textContent=Math.abs(z).toFixed(1)+' score';
+explain.textContent='Heuristic UP estimate '+upProb.toFixed(1)+'%, DOWN '+downProb.toFixed(1)+'%. Not calibrated or backtested. Approx EV subtracts your entered fee but not unentered slippage/spread. '+(vol?'Entered range '+vol+'.':'No volatility range supplied.')+' Treat “value candidate” as a paper-test flag only, never as proven edge.';
+document.getElementById('side').value=sig.startsWith('UP')?'UP':sig.startsWith('DOWN')?'DOWN':'NO TRADE';document.getElementById('entry').value=sig.startsWith('UP')?u:sig.startsWith('DOWN')?d:50;}
+function addTrade(){trades.push({time:new Date().toISOString(),ticker:ticker.value,side:side.value,entry:+entry.value,qty:+qty.value,outcome:outcome.value,notes:notes.value});render();}
+function render(){let graded=trades.filter(x=>x.outcome==='win'||x.outcome==='loss'),wins=graded.filter(x=>x.outcome==='win').length;let pnl=trades.reduce((a,x)=>a+(x.outcome==='win'?(100-x.entry)*x.qty:x.outcome==='loss'?-x.entry*x.qty:0),0);let run=0,peak=0,dd=0;for(let x of trades){run+=x.outcome==='win'?(100-x.entry)*x.qty:x.outcome==='loss'?-x.entry*x.qty:0;peak=Math.max(peak,run);dd=Math.max(dd,peak-run)}
+n.textContent=trades.length;wr.textContent=graded.length?(100*wins/graded.length).toFixed(1)+'%':'—';pnl.textContent=pnl.toFixed(1);document.getElementById('dd').textContent=dd.toFixed(1);ledger.innerHTML='<table><thead><tr><th>Time</th><th>Market</th><th>Side</th><th>¢</th><th>Qty</th><th>Result</th></tr></thead><tbody>'+trades.map(x=>`<tr><td>${new Date(x.time).toLocaleTimeString()}</td><td>${x.ticker}</td><td>${x.side}</td><td>${x.entry}</td><td>${x.qty}</td><td>${x.outcome}</td></tr>`).join('')+'</tbody></table>'}
+function downloadLog(){let csv='time,ticker,side,entry_cents,qty,outcome,notes\\n'+trades.map(x=>[x.time,x.ticker,x.side,x.entry,x.qty,x.outcome,'"'+x.notes.replaceAll('"','""')+'"'].join(',')).join('\\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='xrp-kalshi-paper-log.csv';a.click();URL.revokeObjectURL(a.href)}
+</script></body></html>

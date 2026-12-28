@@ -1,0 +1,104 @@
+const express = require("express");
+const WebSocket = require("ws");
+const fs = require("fs");
+const crypto = require("crypto");
+const path = require("path");
+
+const app = express();
+app.use(express.static(path.join(__dirname, "public")));
+const PORT = process.env.PORT || 8080;
+const KEY_ID = process.env.KALSHI_API_KEY_ID;
+const KEY_PATH = process.env.KALSHI_PRIVATE_KEY_PATH;
+const WS_URL = "wss://external-api-ws.kalshi.com/trade-api/ws/v2";
+
+let latest = {
+  connected: false, cfPrice: null, cfTimestamp: null,
+  marketTicker: null, yesBid: null, yesAsk: null, noBid: null, noAsk: null,
+  strike: null, marketStatus: null, lastMessage: null, errors: []
+};
+const clients = new Set();
+let ws = null, retryTimer = null, subId = 1;
+
+function broadcast() {
+  const msg = JSON.stringify({type:"snapshot", data:latest});
+  for (const c of clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+}
+function setError(e) {
+  latest.errors = [String(e).slice(0,240), ...latest.errors].slice(0,4);
+  broadcast();
+}
+function signedHeaders(pathToSign) {
+  if (!KEY_ID || (!KEY_PATH && !process.env.KALSHI_PRIVATE_KEY)) throw new Error("Missing Kalshi API key ID/private key. Configure environment variables.");
+  // On Render, store the PEM contents in KALSHI_PRIVATE_KEY (multiline or\\n escaped).
+  // Locally, KEY_PATH can point to a PEM file. Never put either secret in public/.
+  const keyText = process.env.KALSHI_PRIVATE_KEY
+    ? process.env.KALSHI_PRIVATE_KEY.replace(/\\\\n/g, "\\n")
+    : (KEY_PATH ? fs.readFileSync(KEY_PATH, "utf8") : null);
+  if (!keyText) throw new Error("Missing private key. Set KALSHI_PRIVATE_KEY or KALSHI_PRIVATE_KEY_PATH.");
+  const privateKey = Buffer.from(keyText);
+  const ts = Date.now().toString();
+  const sig = crypto.sign("sha256", Buffer.from(ts + "GET" + pathToSign), {
+    key: privateKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+    saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST
+  }).toString("base64");
+  return {"KALSHI-ACCESS-KEY":KEY_ID,"KALSHI-ACCESS-SIGNATURE":sig,"KALSHI-ACCESS-TIMESTAMP":ts};
+}
+async function getActiveMarket() {
+  const p="/trade-api/v2/markets?series_ticker=KXXRP15M&status=open";
+  const url="https://external-api-read.kalshi.com"+p;
+  const r=await fetch(url,{headers:signedHeaders("/trade-api/v2/markets")});
+  if(!r.ok) throw new Error("Kalshi market REST HTTP "+r.status);
+  const j=await r.json();
+  const markets=j.markets||[];
+  const m=markets.find(x=>x.status==="active")||markets[0];
+  if(!m) throw new Error("No open KXXRP15M market found");
+  latest.marketTicker=m.ticker; latest.marketStatus=m.status;
+  latest.strike=m.floor_strike ?? m.strike ?? null;
+  latest.yesBid=m.yes_bid??null;latest.yesAsk=m.yes_ask??null;
+  latest.noBid=m.no_bid??null;latest.noAsk=m.no_ask??null;
+  broadcast(); return m;
+}
+function connect() {
+  if(!KEY_ID||!KEY_PATH){setError("Configure Kalshi API credentials in .env to connect authenticated CF index feed.");return;}
+  try {
+    const wsPath="/trade-api/ws/v2";
+    const headers=signedHeaders(wsPath);
+    ws=new WebSocket(WS_URL,{headers});
+    ws.on("open",async()=>{
+      latest.connected=true;latest.errors=[];broadcast();
+      try {
+        await getActiveMarket();
+        // Subscribe to CF Benchmarks XRP index at the 1Hz channel.
+        ws.send(JSON.stringify({id:subId++,cmd:"subscribe",params:{channels:["cfbenchmarks_value"],index_ids:["XRPUSDRTI"]}}));
+        // Subscribe to live market ticker/orderbook data.
+        if(latest.marketTicker) ws.send(JSON.stringify({id:subId++,cmd:"subscribe",params:{channels:["ticker","orderbook_delta"],market_tickers:[latest.marketTicker]}}));
+      } catch(e){setError(e);}
+    });
+    ws.on("message",(raw)=>{
+      latest.lastMessage=new Date().toISOString();
+      try{
+        const m=JSON.parse(raw.toString());
+        const d=m.data||m.msg||m;
+        const channel=m.channel||m.type||"";
+        if(JSON.stringify(m).includes("XRPUSDRTI")){
+          const v=d.value??d.index_value??d.price??d.cfbenchmarks_value;
+          if(v!==undefined){latest.cfPrice=Number(v);latest.cfTimestamp=d.ts_ms??d.timestamp??Date.now();}
+        }
+        if(channel.includes("ticker")||d.market_ticker){
+          if(d.market_ticker===latest.marketTicker){
+            latest.yesBid=d.yes_bid??latest.yesBid;latest.yesAsk=d.yes_ask??latest.yesAsk;
+            latest.noBid=d.no_bid??latest.noBid;latest.noAsk=d.no_ask??latest.noAsk;
+          }
+        }
+        broadcast();
+      }catch(e){}
+    });
+    ws.on("error",e=>setError("WebSocket error: "+e.message));
+    ws.on("close",()=>{latest.connected=false;broadcast();clearTimeout(retryTimer);retryTimer=setTimeout(connect,5000);});
+  }catch(e){setError(e);retryTimer=setTimeout(connect,5000);}
+}
+app.get("/api/status",(req,res)=>res.json(latest));
+const server=app.listen(PORT,()=>console.log("XRP live feed server listening on "+PORT));
+const wss=new WebSocket.Server({server,path:"/live"});
+wss.on("connection",c=>{clients.add(c);c.send(JSON.stringify({type:"snapshot",data:latest}));c.on("close",()=>clients.delete(c));});
+connect();
