@@ -156,8 +156,8 @@ if (
     orderBook.yes = {};
     orderBook.no = {};
 
-    const yesLevels = d.yes_dollars || [];
-    const noLevels = d.no_dollars || [];
+    const yesLevels = d.yes_dollars_fp || [];
+const noLevels = d.no_dollars_fp || [];
 
     for (const level of yesLevels) {
       orderBook.yes[level[0]] = Number(level[1]);
