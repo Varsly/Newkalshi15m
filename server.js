@@ -334,7 +334,9 @@ if (
   latest.yesAsk = null;
   latest.noBid = null;
   latest.noAsk = null;
+  if (!latest.errors.includes("Order book crossed or out of sync")) {
   latest.errors.push("Order book crossed or out of sync");
+  }
   broadcast();
   return;
 }
