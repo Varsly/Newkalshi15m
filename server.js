@@ -105,7 +105,7 @@ ws.on("message", (raw) => {
 
     // XRP CF Benchmarks price
     if (
-      d.index_id === "XRPUSDRTI" ||
+      d.index_ids:["XRPUSD_RTI"] ||
       d.index_id === "XRPUSD"
     ) {
       const value =
