@@ -353,77 +353,39 @@ function updateOrderbookQuotes() {
     .map(Number)
     .filter(Number.isFinite);
 
-  const bestYes = yesPrices.length
-    ? Math.max(...yesPrices)
-    : null;
+  const bestYes = yesPrices.length ? Math.max(...yesPrices) : null;
+  const bestNo = noPrices.length ? Math.max(...noPrices) : null;
 
-  const bestNo = noPrices.length
-    ? Math.max(...noPrices)
-    : null;
+  // Publish the latest derived quotes even if the two sides momentarily
+  // cross. Hiding every quote made the UI look dead. A crossed book is
+  // flagged as non-tradable, and the paper trader already gates on this flag.
+  latest.yesBid = bestYes;
+  latest.noBid = bestNo;
+  latest.yesAsk = bestNo === null ? null : 1 - bestNo;
+  latest.noAsk = bestYes === null ? null : 1 - bestYes;
 
-  if (bestYes === null || bestNo === null) {
-    latest.yesBid = bestYes;
-    latest.noBid = bestNo;
-
-    latest.yesAsk =
-      bestNo === null ? null : 1 - bestNo;
-
-    latest.noAsk =
-      bestYes === null ? null : 1 - bestYes;
-
-    broadcast();
-    return;
-  }
-
-  const combinedBids = bestYes + bestNo;
-
-  if (combinedBids > 1.001) {
+  if (bestYes !== null && bestNo !== null && bestYes + bestNo > 1.001) {
     const warning = "Order book crossed or out of sync";
-
     if (!latest.errors.includes(warning)) {
-      latest.errors = [
-        warning,
-        ...latest.errors
-      ].slice(0, 4);
+      latest.errors = [warning, ...latest.errors].slice(0, 4);
     }
-
-    // Never publish a crossed book as tradable. Discard the local
-    // levels and request a clean snapshot so the feed can recover
-    // even when Kalshi has not emitted a sequence-number gap.
-    latest.yesBid = null;
-    latest.yesAsk = null;
-    latest.noBid = null;
-    latest.noAsk = null;
-
-    orderBook.yes = {};
-    orderBook.no = {};
     orderbookNeedsSnapshot = true;
     requestOrderbookSnapshot();
 
     console.log(
       "ORDERBOOK CROSS WARNING:",
-      "YES:",
-      bestYes,
-      "NO:",
-      bestNo,
-      "TOTAL:",
-      combinedBids,
-      "— requesting fresh snapshot"
+      "YES:", bestYes,
+      "NO:", bestNo,
+      "TOTAL:", bestYes + bestNo,
+      "— quotes retained, paper entries paused, requesting snapshot"
     );
-
   } else {
     clearError("Order book crossed or out of sync");
-
-    latest.yesBid = bestYes;
-    latest.noBid = bestNo;
-
-    latest.yesAsk = 1 - bestNo;
-    latest.noAsk = 1 - bestYes;
+    orderbookNeedsSnapshot = false;
   }
 
   broadcast();
 }
-
 
 // CHECK FOR NEW XRP MARKET
 
