@@ -156,6 +156,9 @@ h1 {
 .paper-loss { background:#ff6c79; }
 .paper-day small { color:#899bb8; font-size:9px; }
 .paper-trade { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-top:1px solid #26344b; font-size:12px; }
+.live-chart-wrap { position:relative; margin-top:12px; background:#0b1321; border:1px solid #26344b; border-radius:10px; padding:10px; }
+.live-chart-meta { display:flex; justify-content:space-between; gap:10px; color:#899bb8; font-size:11px; margin-bottom:8px; }
+#livePriceChart { display:block; width:100%; height:220px; }
 @media(max-width: 420px) {
   body { padding: 12px; }
   .price { font-size: 30px; }
@@ -182,6 +185,15 @@ h1 {
   <div class="label">Live XRP Benchmark Price</div>
   <div class="price" id="price">$---.------</div>
   <div class="subtitle" id="priceTime">Waiting for price feed...</div>
+</div>
+
+<div class="card">
+  <div class="label">Live XRP Price Chart · 5-minute window</div>
+  <div class="live-chart-wrap">
+    <div class="live-chart-meta"><span id="chartFeedStatus">Connecting live ticks...</span><span id="chartStrikeLabel">Strike: waiting</span></div>
+    <canvas id="livePriceChart" aria-label="Live XRP benchmark price chart with Kalshi strike reference"></canvas>
+  </div>
+  <div class="subtitle" style="margin-top:8px">Each new benchmark tick updates the line. Dashed line marks the active Kalshi strike.</div>
 </div>
 
 <div class="card">
@@ -372,6 +384,102 @@ async function update() {
 }
 
 
+
+const liveChartPoints = [];
+let liveChartStrike = null;
+let liveChartSocket = null;
+let liveChartReconnectTimer = null;
+let lastChartTimestamp = 0;
+
+function drawLivePriceChart() {
+  const canvas = $("livePriceChart");
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width) return;
+  const ratio = window.devicePixelRatio || 1;
+  const width = Math.round(rect.width * ratio);
+  const height = Math.round(220 * ratio);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, width, height);
+  const pad = { left: 12 * ratio, right: 12 * ratio, top: 12 * ratio, bottom: 22 * ratio };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const now = Date.now();
+  const points = liveChartPoints.filter(p => p.time >= now - 300000);
+  if (!points.length) {
+    ctx.fillStyle = "#899bb8";
+    ctx.font = (12 * ratio) + "px sans-serif";
+    ctx.fillText("Waiting for live benchmark ticks...", pad.left, pad.top + 24 * ratio);
+    return;
+  }
+  const values = points.map(p => p.price);
+  if (Number.isFinite(liveChartStrike) && liveChartStrike > 0) values.push(liveChartStrike);
+  let min = Math.min(...values), max = Math.max(...values);
+  const spread = Math.max(max - min, Math.abs(max) * 0.00002, 0.000001);
+  min -= spread * 0.12; max += spread * 0.12;
+  const x = time => pad.left + Math.max(0, Math.min(1, (time - (now - 300000)) / 300000)) * plotW;
+  const y = price => pad.top + (max - price) / (max - min) * plotH;
+  ctx.strokeStyle = "#26344b"; ctx.lineWidth = ratio;
+  for (let i = 0; i <= 4; i++) {
+    const yy = pad.top + plotH * i / 4;
+    ctx.beginPath(); ctx.moveTo(pad.left, yy); ctx.lineTo(width - pad.right, yy); ctx.stroke();
+  }
+  if (Number.isFinite(liveChartStrike) && liveChartStrike > 0) {
+    ctx.save(); ctx.setLineDash([6 * ratio, 5 * ratio]); ctx.strokeStyle = "#f2c94c"; ctx.lineWidth = 1.5 * ratio;
+    ctx.beginPath(); ctx.moveTo(pad.left, y(liveChartStrike)); ctx.lineTo(width - pad.right, y(liveChartStrike)); ctx.stroke(); ctx.restore();
+  }
+  if (points.length > 1) {
+    ctx.strokeStyle = "#36e0a1"; ctx.lineWidth = 2 * ratio; ctx.lineJoin = "round"; ctx.lineCap = "round";
+    ctx.beginPath(); points.forEach((p, i) => { const px=x(p.time), py=y(p.price); if (!i) ctx.moveTo(px,py); else ctx.lineTo(px,py); }); ctx.stroke();
+  }
+  const latest = points[points.length - 1];
+  ctx.fillStyle = "#36e0a1"; ctx.beginPath(); ctx.arc(x(latest.time), y(latest.price), 3.5 * ratio, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#899bb8"; ctx.font = (10 * ratio) + "px sans-serif";
+  ctx.fillText("$" + max.toFixed(6), pad.left, 10 * ratio);
+  ctx.fillText("$" + min.toFixed(6), pad.left, height - 4 * ratio);
+}
+
+function acceptLiveChartSnapshot(data) {
+  if (!data) return;
+  const strike = Number(data.strike);
+  liveChartStrike = Number.isFinite(strike) && strike > 0 ? strike : null;
+  $("chartStrikeLabel").textContent = liveChartStrike === null ? "Strike: waiting" : "Strike: $" + liveChartStrike.toFixed(6);
+  const price = Number(data.cfPrice), time = Number(data.cfTimestamp);
+  if (Number.isFinite(price) && price > 0 && Number.isFinite(time) && time > lastChartTimestamp) {
+    liveChartPoints.push({ time, price });
+    lastChartTimestamp = time;
+    while (liveChartPoints.length && time - liveChartPoints[0].time > 300000) liveChartPoints.shift();
+  }
+  const age = data.cfTimestamp ? Math.max(0, Date.now() - Number(data.cfTimestamp)) : Infinity;
+  $("chartFeedStatus").textContent = age < 3000 ? "LIVE · benchmark ticks" : "STALE · last tick " + (Number.isFinite(age) ? Math.round(age / 1000) + "s ago" : "not received");
+  $("chartFeedStatus").style.color = age < 3000 ? "#36e0a1" : "#ff6c79";
+  drawLivePriceChart();
+}
+
+function connectLiveChart() {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  try {
+    liveChartSocket = new WebSocket(protocol + "//" + location.host + "/live");
+    liveChartSocket.onmessage = event => {
+      try { const message = JSON.parse(event.data); if (message.type === "snapshot") acceptLiveChartSnapshot(message.data); } catch (_) {}
+    };
+    liveChartSocket.onopen = () => { $("chartFeedStatus").textContent = "Connected · awaiting ticks"; };
+    liveChartSocket.onclose = () => {
+      $("chartFeedStatus").textContent = "Reconnecting live chart...";
+      clearTimeout(liveChartReconnectTimer);
+      liveChartReconnectTimer = setTimeout(connectLiveChart, 2000);
+    };
+    liveChartSocket.onerror = () => { try { liveChartSocket.close(); } catch (_) {} };
+  } catch (_) {
+    clearTimeout(liveChartReconnectTimer);
+    liveChartReconnectTimer = setTimeout(connectLiveChart, 3000);
+  }
+}
+window.addEventListener("resize", drawLivePriceChart);
 
 const history = [];
 let lastPrediction = null;
@@ -662,6 +770,7 @@ async function updatePaperStats() {
   }
 }
 
+connectLiveChart();
 update();
 setInterval(update, 1000);
 updatePaperStats();
