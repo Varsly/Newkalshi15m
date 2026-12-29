@@ -55,6 +55,120 @@ const latest = {
   errors: []
 };
 
+// PAPER-TRADING JOURNAL (simulation only; never submits real orders)
+const PAPER_FILE = path.join(__dirname, "data", "paper-trades.json");
+const paperHistory = [];
+let paperJournal = { trades: [], updatedAt: null };
+try {
+  fs.mkdirSync(path.dirname(PAPER_FILE), { recursive: true });
+  if (fs.existsSync(PAPER_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(PAPER_FILE, "utf8"));
+    if (saved && Array.isArray(saved.trades)) paperJournal = saved;
+  }
+} catch (error) {
+  console.error("Paper journal load failed:", error.message);
+}
+function savePaperJournal() {
+  try {
+    paperJournal.updatedAt = new Date().toISOString();
+    fs.mkdirSync(path.dirname(PAPER_FILE), { recursive: true });
+    const temp = PAPER_FILE + ".tmp";
+    fs.writeFileSync(temp, JSON.stringify(paperJournal, null, 2));
+    fs.renameSync(temp, PAPER_FILE);
+  } catch (error) {
+    console.error("Paper journal save failed:", error.message);
+  }
+}
+function paperStats() {
+  const closed = paperJournal.trades.filter(t => t.status === "settled");
+  const wins = closed.filter(t => t.pnl > 0).length;
+  const losses = closed.filter(t => t.pnl < 0).length;
+  const pnl = closed.reduce((sum, t) => sum + Number(t.pnl || 0), 0);
+  const daily = {};
+  for (const trade of closed) {
+    const day = (trade.settledAt || trade.enteredAt || "").slice(0, 10);
+    if (!day) continue;
+    if (!daily[day]) daily[day] = { date: day, wins: 0, losses: 0, pnl: 0 };
+    if (trade.pnl > 0) daily[day].wins++;
+    else if (trade.pnl < 0) daily[day].losses++;
+    daily[day].pnl += Number(trade.pnl || 0);
+  }
+  return {
+    strategy: "momentum-confirmation-v1", mode: "paper-only",
+    total: paperJournal.trades.length,
+    pending: paperJournal.trades.filter(t => t.status === "pending").length,
+    settled: closed.length, wins, losses,
+    winRate: closed.length ? wins / closed.length * 100 : null,
+    grossPnl: Number(pnl.toFixed(4)),
+    feeNote: "Simulated gross P/L; exchange fees and slippage are not included.",
+    updatedAt: paperJournal.updatedAt,
+    daily: Object.values(daily).sort((a, b) => a.date.localeCompare(b.date)).slice(-14)
+  };
+}
+function evaluatePaperEntry() {
+  const price = Number(latest.cfPrice);
+  const strike = Number(latest.strike);
+  const time = Number(latest.cfTimestamp);
+  if (!Number.isFinite(price) || !Number.isFinite(strike) || !Number.isFinite(time) ||
+      !latest.marketTicker || orderbookNeedsSnapshot) return;
+  const last = paperHistory[paperHistory.length - 1];
+  if (!last || time > last.time) paperHistory.push({ time, price });
+  while (paperHistory.length && time - paperHistory[0].time > 420000) paperHistory.shift();
+  if (paperJournal.trades.some(t => t.ticker === latest.marketTicker)) return;
+  const baseline = seconds => {
+    const point = [...paperHistory].reverse().find(p => p.time <= time - seconds * 1000);
+    return point ? (price / point.price - 1) * 100 : null;
+  };
+  const oneMin = baseline(60);
+  const fiveMin = baseline(300);
+  if (oneMin === null || fiveMin === null) return;
+  const closeAt = latest.marketCloseTime ? Date.parse(latest.marketCloseTime) : NaN;
+  const remaining = Number.isFinite(closeAt) ? (closeAt - Date.now()) / 1000 : NaN;
+  if (!Number.isFinite(remaining) || remaining < 90 || remaining > 840) return;
+  let side = null;
+  if (price > strike && oneMin > 0.005 && fiveMin > 0.01) side = "yes";
+  if (price < strike && oneMin < -0.005 && fiveMin < -0.01) side = "no";
+  if (!side) return;
+  const ask = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
+  if (!Number.isFinite(ask) || ask <= 0 || ask > 0.90) return;
+  const trade = {
+    id: latest.marketTicker + ":" + Date.now(), ticker: latest.marketTicker,
+    side, contracts: 1, entryPrice: Number(ask.toFixed(4)),
+    enteredAt: new Date().toISOString(), benchmarkAtEntry: price, strike,
+    oneMinChangePct: Number(oneMin.toFixed(5)),
+    fiveMinChangePct: Number(fiveMin.toFixed(5)),
+    secondsToCloseAtEntry: Math.round(remaining),
+    strategy: "momentum-confirmation-v1", status: "pending",
+    pnl: null, result: null
+  };
+  paperJournal.trades.push(trade);
+  paperJournal.trades = paperJournal.trades.slice(-5000);
+  savePaperJournal();
+  console.log("PAPER ENTRY:", JSON.stringify(trade));
+}
+async function settlePaperTrades() {
+  const pending = paperJournal.trades.filter(t => t.status === "pending");
+  for (const trade of pending) {
+    try {
+      const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(trade.ticker));
+      if (!response.ok) continue;
+      const body = await response.json();
+      const market = body.market || body;
+      const result = String(market.result || "").toLowerCase();
+      if (market.status !== "settled" || (result !== "yes" && result !== "no")) continue;
+      const won = trade.side === result;
+      trade.result = result;
+      trade.status = "settled";
+      trade.settledAt = new Date().toISOString();
+      trade.pnl = Number((won ? 1 - trade.entryPrice : -trade.entryPrice).toFixed(4));
+      console.log("PAPER SETTLED:", trade.ticker, trade.side, result, trade.pnl);
+      savePaperJournal();
+    } catch (error) {
+      console.error("Paper settlement check failed:", error.message);
+    }
+  }
+}
+
 
 // BROADCAST DASHBOARD UPDATES
 
@@ -583,6 +697,7 @@ function connect() {
             ) {
               latest.cfPrice = Number(value);
               latest.cfTimestamp = sourceTimestamp;
+              evaluatePaperEntry();
             }
           }
         }
@@ -786,6 +901,16 @@ app.get("/api/status", (req, res) => {
   res.json(latest);
 });
 
+// Paper-trading performance and journal endpoints.
+app.get("/api/paper-stats", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(paperStats());
+});
+app.get("/api/paper-trades", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ trades: paperJournal.trades.slice(-100).reverse(), updatedAt: paperJournal.updatedAt });
+});
+
 // Dedicated official Kalshi contract strike endpoint.
 app.get("/api/strike", (req, res) => {
   res.set("Cache-Control", "no-store");
@@ -837,6 +962,7 @@ wss.on("connection", client => {
 // Poll the official strike independently of the authenticated WS connection.
 refreshActiveMarket();
 setInterval(refreshActiveMarket, 2000);
+setInterval(settlePaperTrades, 15000);
 
 
 // START KALSHI CONNECTION
