@@ -25,6 +25,9 @@ let latest = {
 const clients = new Set();
 let ws = null, retryTimer = null, subId = 1;
 let orderbookSid = null;
+let lastOrderbookSeq = null;
+
+let orderbookNeedsSnapshot = false;
 let tickerSid = null;
 let refreshingMarket = false;
 function broadcast() {
@@ -237,8 +240,74 @@ ws.on("message", (raw) => {
   console.log("SUBSCRIPTION RESPONSE:", JSON.stringify(m));
     }
     if (m.type === "orderbook_snapshot") {
+      lastOrderbookSeq = m.seq;
+orderbookNeedsSnapshot = false;
   console.log("SNAPSHOT DATA:", JSON.stringify(m.msg));
+    }if (m.sid === orderbookSid && Number.isFinite(m.seq)) {
+  if (lastOrderbookSeq !== null && m.seq !== lastOrderbookSeq + 1) {
+    
+// Kalshi order book snapshot and updates
+if (
+  (m.type === "orderbook_snapshot" ||
+   m.type === "orderbook_delta") &&
+  d.market_ticker === latest.marketTicker
+) {
+  if (m.type === "orderbook_snapshot") {lastOrderbookSeq = m.seq;
+orderbookNeedsSnapshot = false;
+    orderBook.yes = {};
+    orderBook.no = {};
+
+    const yesLevels = d.yes_dollars_fp || [];
+const noLevels = d.no_dollars_fp || [];
+
+    for (const level of yesLevels) {
+      orderBook.yes[level[0]] = Number(level[1]);
+    }console.log("ORDERBOOK SEQUENCE GAP:", lastOrderbookSeq, "->", m.seq);
+    orderBook.yes = {};
+    orderBook.no = {};
+    lastOrderbookSeq = null;
+    latest.yesBid = null;
+    latest.yesAsk = null;
+    latest.noBid = null;
+    latest.noAsk = null;
+  } else {
+    lastOrderbookSeq = m.seq;
+  }
     }
+if (
+  m.sid === orderbookSid &&
+  Number.isFinite(m.seq) &&
+  (m.type === "orderbook_snapshot" || m.type === "orderbook_delta")
+) {
+  if (
+    lastOrderbookSeq !== null &&
+    m.seq !== lastOrderbookSeq + 1
+  ) {
+    console.log("ORDERBOOK SEQUENCE GAP:", lastOrderbookSeq, "->", m.seq);
+
+    orderBook.yes = {};
+    orderBook.no = {};
+
+    lastOrderbookSeq = null;
+    orderbookNeedsSnapshot = true;
+    ws.send(JSON.stringify({
+  id: subId++,
+  cmd: "update_subscription",
+  params: {
+    sids: [orderbookSid],
+    market_tickers: [latest.marketTicker],
+    action: "get_snapshot"
+  }
+}));
+
+    latest.yesBid = null;
+    latest.yesAsk = null;
+    latest.noBid = null;
+    latest.noAsk = null;
+  } else {
+    lastOrderbookSeq = m.seq;
+  }
+}
     const d = m.msg || m.data || m;
     const channel = m.channel || "";
 
@@ -267,84 +336,204 @@ ws.on("message", (raw) => {
         }
       }
     }
-// Kalshi order book snapshot and updates
-if (
-  (m.type === "orderbook_snapshot" ||
-   m.type === "orderbook_delta") &&
-  d.market_ticker === latest.marketTicker
-) {
-  if (m.type === "orderbook_snapshot") {
-    orderBook.yes = {};
-    orderBook.no = {};
 
-    const yesLevels = d.yes_dollars_fp || [];
-const noLevels = d.no_dollars_fp || [];
 
-    for (const level of yesLevels) {
-      orderBook.yes[level[0]] = Number(level[1]);
-    }
+ws.on("message", (raw) => {
+  latest.lastMessage = new Date().toISOString();
 
-    for (const level of noLevels) {
-      orderBook.no[level[0]] = Number(level[1]);
-    }
-  }
+  try {
+    const m = JSON.parse(raw.toString());
 
-  if (m.type === "orderbook_delta") {
-    const side = d.side;
-    const price = d.price_dollars;
-    const delta = Number(d.delta_fp);
+    if (m.type === "subscribed" && m.msg) {
+      if (m.msg.channel === "orderbook_delta") {
+        orderbookSid = m.msg.sid;
+        console.log("ORDERBOOK SID:", orderbookSid);
+      }
 
-    if (
-      (side === "yes" || side === "no") &&
-      price !== undefined &&
-      Number.isFinite(delta)
-    ) {
-      const book = orderBook[side];
-      const newSize = (book[price] || 0) + delta;
-
-      if (newSize <= 0) {
-        delete book[price];
-      } else {
-        book[price] = newSize;
+      if (m.msg.channel === "ticker") {
+        tickerSid = m.msg.sid;
+        console.log("TICKER SID:", tickerSid);
       }
     }
-  }
 
-  const yesPrices = Object.keys(orderBook.yes)
-    .filter(p => orderBook.yes[p] > 0)
-    .map(Number);
+    console.log("KALSHI RAW MESSAGE:", raw.toString());
 
-  const noPrices = Object.keys(orderBook.no)
-    .filter(p => orderBook.no[p] > 0)
-    .map(Number);
-console.log("ORDER BOOK CHECK:", {
-  bestYes: Math.max(...yesPrices),
-  bestNo: Math.max(...noPrices),
-  yesLevels: yesPrices.length,
-  noLevels: noPrices.length
-});
-  const bestYes = yesPrices.length ? Math.max(...yesPrices) : null;
-  const bestNo = noPrices.length ? Math.max(...noPrices) : null;
-if (
-  bestYes !== null &&
-  bestNo !== null &&
-  bestYes + bestNo > 1.001
-) {
-  latest.yesBid = null;
-  latest.yesAsk = null;
-  latest.noBid = null;
-  latest.noAsk = null;
-  if (!latest.errors.includes("Order book crossed or out of sync")) {
-  latest.errors.push("Order book crossed or out of sync");
-  }
-  broadcast();
-  return;
-}
-  latest.yesBid = bestYes;
-  latest.noBid = bestNo;
-  latest.yesAsk = bestNo === null ? null : 1 - bestNo;
-  latest.noAsk = bestYes === null ? null : 1 - bestYes;
-}
+    if (m.type === "subscribed" || m.type === "subscription") {
+      console.log("SUBSCRIPTION RESPONSE:", JSON.stringify(m));
+    }
+
+    const d = m.msg || m.data || m;
+    const channel = m.channel || "";
+
+    // XRP CF Benchmarks price
+    if (m.type === "cfbenchmarks_value") {
+      const cf = typeof d.data === "string"
+        ? JSON.parse(d.data)
+        : (d.data || d);
+
+      const indexId = d.index_id || cf.id;
+
+      if (indexId === "XRPUSD_RTI") {
+        const value =
+          cf.value ??
+          d.value_usd ??
+          d.value ??
+          d.index_value ??
+          d.price ??
+          d.cfbenchmarks_value;
+
+        if (value !== undefined) {
+          latest.cfPrice = Number(value);
+          latest.cfTimestamp =
+            cf.time ?? d.source_ts_ms ?? d.ts_ms ??
+            d.timestamp ?? Date.now();
+        }
+      }
+    }
+
+    // Order book sequence tracking
+    if (
+      m.sid === orderbookSid &&
+      Number.isFinite(m.seq) &&
+      (m.type === "orderbook_snapshot" ||
+       m.type === "orderbook_delta")
+    ) {
+      if (m.type === "orderbook_snapshot") {
+        lastOrderbookSeq = m.seq;
+
+        if (d.market_ticker === latest.marketTicker) {
+          orderbookNeedsSnapshot = false;
+        }
+
+        console.log("ORDERBOOK SNAPSHOT RECEIVED:", m.seq);
+      } else if (m.type === "orderbook_delta") {
+        if (
+          !orderbookNeedsSnapshot &&
+          lastOrderbookSeq !== null &&
+          m.seq !== lastOrderbookSeq + 1
+        ) {
+          console.log(
+            "ORDERBOOK SEQUENCE GAP:",
+            lastOrderbookSeq,
+            "->",
+            m.seq
+          );
+
+          orderBook.yes = {};
+          orderBook.no = {};
+
+          lastOrderbookSeq = null;
+          orderbookNeedsSnapshot = true;
+
+          latest.yesBid = null;
+          latest.yesAsk = null;
+          latest.noBid = null;
+          latest.noAsk = null;
+
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              id: subId++,
+              cmd: "update_subscription",
+              params: {
+                sids: [orderbookSid],
+                market_tickers: [latest.marketTicker],
+                action: "get_snapshot"
+              }
+            }));
+          }
+        } else if (!orderbookNeedsSnapshot) {
+          lastOrderbookSeq = m.seq;
+        }
+      }
+    }
+
+    // Kalshi order book snapshot and updates
+    if (
+      (m.type === "orderbook_snapshot" ||
+       m.type === "orderbook_delta") &&
+      d.market_ticker === latest.marketTicker
+    ) {
+      if (m.type === "orderbook_snapshot") {
+        orderBook.yes = {};
+        orderBook.no = {};
+
+        const yesLevels = d.yes_dollars_fp || [];
+        const noLevels = d.no_dollars_fp || [];
+
+        for (const level of yesLevels) {
+          orderBook.yes[level[0]] = Number(level[1]);
+        }
+
+        for (const level of noLevels) {
+          orderBook.no[level[0]] = Number(level[1]);
+        }
+      }
+
+      if (
+        m.type === "orderbook_delta" &&
+        !orderbookNeedsSnapshot
+      ) {
+        const side = d.side;
+        const price = d.price_dollars;
+        const delta = Number(d.delta_fp);
+
+        if (
+          (side === "yes" || side === "no") &&
+          price !== undefined &&
+          Number.isFinite(delta)
+        ) {
+          const book = orderBook[side];
+          const newSize = (book[price] || 0) + delta;
+
+          if (newSize <= 0) {
+            delete book[price];
+          } else {
+            book[price] = newSize;
+          }
+        }
+      }
+
+      const yesPrices = Object.keys(orderBook.yes)
+        .filter(p => orderBook.yes[p] > 0)
+        .map(Number);
+
+      const noPrices = Object.keys(orderBook.no)
+        .filter(p => orderBook.no[p] > 0)
+        .map(Number);
+
+      const bestYes = yesPrices.length
+        ? Math.max(...yesPrices)
+        : null;
+
+      const bestNo = noPrices.length
+        ? Math.max(...noPrices)
+        : null;
+
+      if (
+        bestYes !== null &&
+        bestNo !== null &&
+        bestYes + bestNo > 1.001
+      ) {
+        latest.yesBid = null;
+        latest.yesAsk = null;
+        latest.noBid = null;
+        latest.noAsk = null;
+
+        if (!latest.errors.includes(
+          "Order book crossed or out of sync"
+        )) {
+          latest.errors.push(
+            "Order book crossed or out of sync"
+          );
+        }
+      } else {
+        latest.yesBid = bestYes;
+        latest.noBid = bestNo;
+        latest.yesAsk = bestNo === null ? null : 1 - bestNo;
+        latest.noAsk = bestYes === null ? null : 1 - bestYes;
+      }
+    }
+
     // Kalshi market ticker
     if (
       channel.includes("ticker") ||
@@ -359,13 +548,14 @@ if (
     }
 
     broadcast();
+
   } catch (e) {
     setError("Message parsing error: " + e.message);
   }
 });
 
     ws.on("close",()=>{latest.connected=false;broadcast();clearTimeout(retryTimer);retryTimer=setTimeout(connect,5000);});
-    setInterval(refreshActiveMarket, 10000);
+  
   }catch(e){setError(e);retryTimer=setTimeout(connect,5000);}
 }
 app.get("/api/status",(req,res)=>res.json(latest));
