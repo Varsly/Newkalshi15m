@@ -29,6 +29,7 @@ let tickerSid = null;
 let orderbookSid = null;
 let lastOrderbookSeq = null;
 let orderbookNeedsSnapshot = true;
+let lastSnapshotRequestAt = 0;
 let refreshingMarket = false;
 
 const orderBook = {
@@ -188,6 +189,11 @@ function requestOrderbookSnapshot() {
     return;
   }
 
+  // Avoid flooding Kalshi with snapshot requests during a bad feed.
+  const now = Date.now();
+  if (now - lastSnapshotRequestAt < 2000) return;
+  lastSnapshotRequestAt = now;
+
   ws.send(JSON.stringify({
     id: subId++,
     cmd: "update_subscription",
@@ -260,12 +266,18 @@ function updateOrderbookQuotes() {
       ].slice(0, 4);
     }
 
-    // Do not publish crossed quotes as valid prices.
-
+    // Never publish a crossed book as tradable. Discard the local
+    // levels and request a clean snapshot so the feed can recover
+    // even when Kalshi has not emitted a sequence-number gap.
     latest.yesBid = null;
     latest.yesAsk = null;
     latest.noBid = null;
     latest.noAsk = null;
+
+    orderBook.yes = {};
+    orderBook.no = {};
+    orderbookNeedsSnapshot = true;
+    requestOrderbookSnapshot();
 
     console.log(
       "ORDERBOOK CROSS WARNING:",
@@ -274,7 +286,8 @@ function updateOrderbookQuotes() {
       "NO:",
       bestNo,
       "TOTAL:",
-      combinedBids
+      combinedBids,
+      "— requesting fresh snapshot"
     );
 
   } else {
