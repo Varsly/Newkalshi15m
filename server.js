@@ -109,6 +109,13 @@ async function refreshActiveMarket() {
 };
     const m = await getActiveMarket();
     const newTicker = m.ticker;
+    if (oldTicker === newTicker) {
+  latest.yesBid = savedQuotes.yesBid;
+  latest.yesAsk = savedQuotes.yesAsk;
+  latest.noBid = savedQuotes.noBid;
+  latest.noAsk = savedQuotes.noAsk;
+  return;
+    }
 
     if (!oldTicker || oldTicker === newTicker) return;
 
