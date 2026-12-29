@@ -454,10 +454,15 @@ function acceptLiveChartSnapshot(data) {
     lastChartTimestamp = time;
     while (liveChartPoints.length && time - liveChartPoints[0].time > 300000) liveChartPoints.shift();
   }
-  const age = data.cfTimestamp ? Math.max(0, Date.now() - Number(data.cfTimestamp)) : Infinity;
-  $("chartFeedStatus").textContent = age < 3000 ? "LIVE · benchmark ticks" : "STALE · last tick " + (Number.isFinite(age) ? Math.round(age / 1000) + "s ago" : "not received");
-  $("chartFeedStatus").style.color = age < 3000 ? "#36e0a1" : "#ff6c79";
+  updateLiveChartFreshness();
   drawLivePriceChart();
+}
+
+function updateLiveChartFreshness() {
+  const age = lastChartTimestamp ? Math.max(0, Date.now() - lastChartTimestamp) : Infinity;
+  const live = age < 3000;
+  $("chartFeedStatus").textContent = live ? "LIVE · benchmark ticks" : "STALE · last tick " + (Number.isFinite(age) ? Math.round(age / 1000) + "s ago" : "not received");
+  $("chartFeedStatus").style.color = live ? "#36e0a1" : "#ff6c79";
 }
 
 function connectLiveChart() {
@@ -480,6 +485,7 @@ function connectLiveChart() {
   }
 }
 window.addEventListener("resize", drawLivePriceChart);
+setInterval(updateLiveChartFreshness, 1000);
 
 const history = [];
 let lastPrediction = null;
