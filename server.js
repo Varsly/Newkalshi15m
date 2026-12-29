@@ -769,7 +769,23 @@ function connect() {
 // DASHBOARD STATUS ENDPOINT
 
 app.get("/api/status", (req, res) => {
+  res.set("Cache-Control", "no-store");
   res.json(latest);
+});
+
+// Dedicated official Kalshi contract strike endpoint.
+app.get("/api/strike", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({
+    source: "Kalshi Trade API v2",
+    seriesTicker: "KXXRP15M",
+    marketTicker: latest.marketTicker,
+    strike: latest.strike,
+    strikeType: latest.strikeType,
+    marketStatus: latest.marketStatus,
+    marketCloseTime: latest.marketCloseTime,
+    updatedAt: latest.strikeUpdatedAt
+  });
 });
 
 
