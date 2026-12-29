@@ -338,7 +338,7 @@ if (
     }
 
 
-ws.on("message", (raw) => {
+
   latest.lastMessage = new Date().toISOString();
 
   try {
@@ -360,7 +360,7 @@ ws.on("message", (raw) => {
 
     if (m.type === "subscribed" || m.type === "subscription") {
       console.log("SUBSCRIPTION RESPONSE:", JSON.stringify(m));
-    }
+    
 
     const d = m.msg || m.data || m;
     const channel = m.channel || "";
@@ -398,7 +398,7 @@ ws.on("message", (raw) => {
       (m.type === "orderbook_snapshot" ||
        m.type === "orderbook_delta")
     ) {
-      if (m.type === "orderbook_snapshot") {
+      
         lastOrderbookSeq = m.seq;
 
         if (d.market_ticker === latest.marketTicker) {
