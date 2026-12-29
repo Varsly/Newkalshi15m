@@ -27,22 +27,43 @@ function setError(e) {
   latest.errors = [String(e).slice(0,240), ...latest.errors].slice(0,4);
   broadcast();
 }
+
 function signedHeaders(pathToSign) {
-  if(!KEY_ID||(!KEY_PATH&&!process.env.KALSHI_PRIVATE_KEY)) throw new Error("Missing Kalshi API key ID/private key. Configure environment variables.");
-  // On Render, store the PEM contents in KALSHI_PRIVATE_KEY (multiline or\\n escaped).
-  // Locally, KEY_PATH can point to a PEM file. Never put either secret in public/.
+  if (!KEY_ID || (!KEY_PATH && !process.env.KALSHI_PRIVATE_KEY)) {
+    throw new Error("Missing Kalshi API credentials.");
+  }
+
   const keyText = process.env.KALSHI_PRIVATE_KEY
-    ? process.env.KALSHI_PRIVATE_KEY.replace(/\\\\n/g, "\\n")
-    : (KEY_PATH ? fs.readFileSync(KEY_PATH, "utf8") : null);
-  if (!keyText) throw new Error("Missing private key. Set KALSHI_PRIVATE_KEY or KALSHI_PRIVATE_KEY_PATH.");
-  const privateKey = Buffer.from(keyText);
+    ? process.env.KALSHI_PRIVATE_KEY.replace(/\\n/g, "\n")
+    : fs.readFileSync(KEY_PATH, "utf8");
+
+  const privateKey = crypto.createPrivateKey(keyText);
   const ts = Date.now().toString();
-  const sig = crypto.sign("sha256", Buffer.from(ts + "GET" + pathToSign), {
-    key: privateKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-    saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST
-  }).toString("base64");
-  return {"KALSHI-ACCESS-KEY":KEY_ID,"KALSHI-ACCESS-SIGNATURE":sig,"KALSHI-ACCESS-TIMESTAMP":ts};
+  const message = Buffer.from(ts + "GET" + pathToSign);
+
+  let signature;
+
+  if (privateKey.asymmetricKeyType === "ed25519") {
+    signature = crypto.sign(null, message, privateKey);
+  } else if (privateKey.asymmetricKeyType === "rsa") {
+    signature = crypto.sign("sha256", message, {
+      key: privateKey,
+      padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST
+    });
+  } else {
+    throw new Error(
+      "Unsupported Kalshi key type: " + privateKey.asymmetricKeyType
+    );
+  }
+
+  return {
+    "KALSHI-ACCESS-KEY": KEY_ID,
+    "KALSHI-ACCESS-SIGNATURE": signature.toString("base64"),
+    "KALSHI-ACCESS-TIMESTAMP": ts
+  };
 }
+
 async function getActiveMarket() {
   const p="/trade-api/v2/markets?series_ticker=KXXRP15M&status=open";
   const url="https://external-api-read.kalshi.com"+p;
