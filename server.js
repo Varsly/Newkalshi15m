@@ -95,6 +95,13 @@ function connect() {
       latest.connected=true;latest.errors=[];broadcast();
       try {
         await getActiveMarket();
+        orderBook.yes = {};
+orderBook.no = {};
+
+latest.yesBid = null;
+latest.yesAsk = null;
+latest.noBid = null;
+latest.noAsk = null;
         // Subscribe to CF Benchmarks XRP index at the 1Hz channel.
         ws.send(JSON.stringify({id:subId++,cmd:"subscribe",params:{channels:["cfbenchmarks_value"],index_ids:["XRPUSDRTI"]}}));
         ws.send(JSON.stringify({
