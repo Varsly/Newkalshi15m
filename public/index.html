@@ -255,7 +255,7 @@ h1 {
 </div>
 
 <div class="card">
-  <div class="label">15-Minute Prediction Engine</div>
+  <div class="label">15-Minute Settlement Bias · Experimental</div>
 
   <div class="value" id="prediction">ANALYZING...</div>
 
@@ -272,6 +272,9 @@ h1 {
     <div class="label">NO / Below Strike Score</div>
     <div class="value red" id="noScore">--%</div>
   </div>
+
+  <div class="subtitle" id="closeBias" style="margin-top:12px">Estimated close bias: warming up</div>
+  <div class="subtitle" id="closeEstimate">Model midpoint close: -- · Strike gap: --</div>
 
   <div class="subtitle" id="signal">
     Waiting for sufficient price data
@@ -597,6 +600,8 @@ function analyzeMarket() {
   if (!Number.isFinite(price) || !Number.isFinite(strike) ||
       price <= 0 || strike <= 0 || !ticker || !Number.isFinite(sourceTime)) {
     $("prediction").textContent = "WAITING FOR DATA";
+    $("closeBias").textContent = "Estimated close bias: waiting for live data";
+    $("closeEstimate").textContent = "Model midpoint close: -- · Strike gap: --";
     return;
   }
 
@@ -663,6 +668,8 @@ function analyzeMarket() {
     $("yesScore").textContent = "--%";
     $("noScore").textContent = "--%";
     $("signal").textContent = "Need more live price history";
+    $("closeBias").textContent = "Estimated close bias: calibrating with live ticks";
+    $("closeEstimate").textContent = "Model midpoint close: -- · Strike gap: --";
     return;
   }
 
@@ -708,9 +715,15 @@ const projectedSigma = sigma * Math.sqrt(Math.max(horizon, 1));
     "% | 60s: " + m60.toFixed(4) +
     "% | 3m: " + (m180 === null ? "--" : m180.toFixed(4)) + "%";
 
+  const projectedClose = price * Math.exp(drift);
+  const projectedGapPct = (projectedClose / strike - 1) * 100;
+  const biasLabel = yes >= 60 ? "YES / ABOVE STRIKE favored" : no >= 60 ? "NO / BELOW STRIKE favored" : "NEUTRAL · no clear edge";
+  $("closeBias").textContent = "Estimated close bias: " + biasLabel + " (" + Math.max(yes, no) + "% model score)";
+  $("closeBias").style.color = yes >= 60 ? "#36e0a1" : no >= 60 ? "#ff6c79" : "#f2c94c";
+  $("closeEstimate").textContent = "Model midpoint close: $" + projectedClose.toFixed(6) + " · " + (projectedGapPct >= 0 ? "+" : "") + projectedGapPct.toFixed(4) + "% vs strike";
   $("signal").textContent =
-    "Volatility: " + (sigma * 100).toFixed(5) +
-    "% per second | Time left: " +
+    "Experimental, uncalibrated estimate · volatility: " + (sigma * 100).toFixed(5) +
+    "% per second | time left: " +
     (remaining === null ? "unknown" : Math.ceil(remaining) + " sec");
   if (yes >= 65) {
     $("prediction").textContent = "YES FAVORED";
