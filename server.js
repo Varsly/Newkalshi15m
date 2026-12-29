@@ -444,14 +444,23 @@ function connect() {
         latest.marketCloseTime = market.close_time ?? null;
         broadcast();
 
-        // SUBSCRIBE TO XRP CF BENCHMARKS
+        // Subscribe to both XRP benchmark streams:
+        // 5Hz for the freshest live price, 1Hz for Kalshi's rolling averages.
+        ws.send(JSON.stringify({
+          id: subId++,
+          cmd: "subscribe",
+          params: {
+            channels: ["cfbenchmarks_value_5hz"],
+            index_ids: ["XRPUSD_RTI"]
+          }
+        }));
 
         ws.send(JSON.stringify({
           id: subId++,
           cmd: "subscribe",
           params: {
             channels: ["cfbenchmarks_value"],
-            index_ids: ["XRPUSDRTI"]
+            index_ids: ["XRPUSD_RTI"]
           }
         }));
 
@@ -534,7 +543,8 @@ function connect() {
         // XRP CF BENCHMARKS PRICE
 
         if (
-          message.type === "cfbenchmarks_value"
+          message.type === "cfbenchmarks_value" ||
+          message.type === "cfbenchmarks_value_5hz"
         ) {
           const cf =
             typeof data.data === "string"
@@ -546,30 +556,33 @@ function connect() {
             cf.index_id ||
             cf.id;
 
-          if (
-            indexId === "XRPUSD_RTI" ||
-            indexId === "XRPUSDRTI"
-          ) {
+          if (indexId === "XRPUSD_RTI") {
             const value =
-              cf.value ??
               data.value_usd ??
+              cf.value ??
               data.value ??
               data.index_value ??
               data.price ??
               data.cfbenchmarks_value;
 
+            const sourceTimestamp = Number(
+              data.source_ts_ms ??
+              cf.time ??
+              data.ts_ms ??
+              data.timestamp ??
+              data.received_at ??
+              Date.now()
+            );
+
+            // The 5Hz and 1Hz streams can overlap. Never let an older
+            // 1Hz tick overwrite a newer 5Hz price.
             if (
               value !== undefined &&
-              Number.isFinite(Number(value))
+              Number.isFinite(Number(value)) &&
+              sourceTimestamp >= Number(latest.cfTimestamp || 0)
             ) {
               latest.cfPrice = Number(value);
-
-              latest.cfTimestamp =
-                cf.time ??
-                data.source_ts_ms ??
-                data.ts_ms ??
-                data.timestamp ??
-                Date.now();
+              latest.cfTimestamp = sourceTimestamp;
             }
           }
         }
