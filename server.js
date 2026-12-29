@@ -104,16 +104,21 @@ ws.on("message", (raw) => {
     const channel = m.channel || "";
 
     // XRP CF Benchmarks price
-    if (
-      d.index_ids:["XRPUSD_RTI"] ||
+    if (d.index_id === "XRPUSD_RTI") { ||
       d.index_id === "XRPUSD"
     ) {
       const value =
-        d.value ??
-        d.index_value ??
-        d.price ??
-        d.cfbenchmarks_value;
+  d.value_usd ??
+  d.value ??
+  d.index_value ??
+  d.price ??
+  d.cfbenchmarks_value;
 
+if (value !== undefined) {
+  latest.cfPrice = Number(value);
+  latest.cfTimestamp =
+    d.source_ts_ms ?? d.ts_ms ?? d.timestamp ?? Date.now();
+}
       if (value !== undefined) {
         latest.cfPrice = Number(value);
         latest.cfTimestamp =
