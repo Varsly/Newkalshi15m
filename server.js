@@ -122,13 +122,19 @@ if (m.type === "cfbenchmarks_value") {
   const indexId = d.index_id || cf.id;
 
   if (indexId === "XRPUSD_RTI") {
-    const value = cf.value ?? d.value_usd ?? d.value;
+          const value =
+        cf.value ??
+        d.value_usd ??
+        d.value ??
+        d.index_value ??
+        d.price ??
+        d.cfbenchmarks_value;
 
-    if (value !== undefined) {
-      latest.cfPrice = Number(value);
-      latest.cfTimestamp =
-        cf.time ?? d.source_ts_ms ?? d.ts_ms ?? Date.now();
-    }
+      if (value !== undefined) {
+        latest.cfPrice = Number(value);
+        latest.cfTimestamp =
+          cf.time ?? d.source_ts_ms ?? d.ts_ms ?? d.timestamp ?? Date.now();
+      }
   }
 }
 
