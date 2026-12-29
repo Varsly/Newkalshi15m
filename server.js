@@ -143,7 +143,65 @@ ws.on("message", (raw) => {
         }
       }
     }
+// Kalshi order book snapshot and updates
+if (
+  (m.type === "orderbook_snapshot" ||
+   m.type === "orderbook_delta") &&
+  d.market_ticker === latest.marketTicker
+) {
+  if (m.type === "orderbook_snapshot") {
+    orderBook.yes = {};
+    orderBook.no = {};
 
+    const yesLevels = d.yes_dollars || [];
+    const noLevels = d.no_dollars || [];
+
+    for (const level of yesLevels) {
+      orderBook.yes[level[0]] = Number(level[1]);
+    }
+
+    for (const level of noLevels) {
+      orderBook.no[level[0]] = Number(level[1]);
+    }
+  }
+
+  if (m.type === "orderbook_delta") {
+    const side = d.side;
+    const price = d.price_dollars;
+    const delta = Number(d.delta_fp);
+
+    if (
+      (side === "yes" || side === "no") &&
+      price !== undefined &&
+      Number.isFinite(delta)
+    ) {
+      const book = orderBook[side];
+      const newSize = (book[price] || 0) + delta;
+
+      if (newSize <= 0) {
+        delete book[price];
+      } else {
+        book[price] = newSize;
+      }
+    }
+  }
+
+  const yesPrices = Object.keys(orderBook.yes)
+    .filter(p => orderBook.yes[p] > 0)
+    .map(Number);
+
+  const noPrices = Object.keys(orderBook.no)
+    .filter(p => orderBook.no[p] > 0)
+    .map(Number);
+
+  const bestYes = yesPrices.length ? Math.max(...yesPrices) : null;
+  const bestNo = noPrices.length ? Math.max(...noPrices) : null;
+
+  latest.yesBid = bestYes;
+  latest.noBid = bestNo;
+  latest.yesAsk = bestNo === null ? null : 1 - bestNo;
+  latest.noAsk = bestYes === null ? null : 1 - bestYes;
+}
     // Kalshi market ticker
     if (
       channel.includes("ticker") ||
