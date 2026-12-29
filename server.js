@@ -325,7 +325,19 @@ console.log("ORDER BOOK CHECK:", {
 });
   const bestYes = yesPrices.length ? Math.max(...yesPrices) : null;
   const bestNo = noPrices.length ? Math.max(...noPrices) : null;
-
+if (
+  bestYes !== null &&
+  bestNo !== null &&
+  bestYes + bestNo > 1.001
+) {
+  latest.yesBid = null;
+  latest.yesAsk = null;
+  latest.noBid = null;
+  latest.noAsk = null;
+  latest.errors.push("Order book crossed or out of sync");
+  broadcast();
+  return;
+}
   latest.yesBid = bestYes;
   latest.noBid = bestNo;
   latest.yesAsk = bestNo === null ? null : 1 - bestNo;
