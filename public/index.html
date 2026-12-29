@@ -449,6 +449,10 @@ function analyzeMarket() {
   $("noScore").textContent = no + "%";
 
   $("direction").textContent =
+  "5s: " + (m5 === null ? "--" : m5.toFixed(4)) +
+  "% | 15s: " + (m15 === null ? "--" : m15.toFixed(4)) +
+  "% | 60s: " + m60.toFixed(4) +
+  "% | 3m: " + (m180 === null ? "--" : m180.toFixed(4)) + "%";
     "5s: " + (m5 === null ? "--" : m5.toFixed(4)) +
     "% | 15s: " + (m15 === null ? "--" : m15.toFixed(4)) +
     "% | 60s: " + m60.toFixed(4) +
