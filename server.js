@@ -134,6 +134,9 @@ ws.on("message", (raw) => {
   }
     }
     console.log("KALSHI RAW MESSAGE:", raw.toString());
+    if (m.type === "subscribed" || m.type === "subscription") {
+  console.log("SUBSCRIPTION RESPONSE:", JSON.stringify(m));
+    }
     if (m.type === "orderbook_snapshot") {
   console.log("SNAPSHOT DATA:", JSON.stringify(m.msg));
     }
