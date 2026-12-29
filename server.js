@@ -17,15 +17,26 @@ const PORT = process.env.PORT || 8080;
 const KEY_ID = process.env.KALSHI_API_KEY_ID;
 const KEY_PATH = process.env.KALSHI_PRIVATE_KEY_PATH;
 
-const WS_URL =
-  "wss://external-api-ws.kalshi.com/trade-api/ws/v2";
+const WS_URL = "wss://external-api-ws.kalshi.com/trade-api/ws/v2";
+const REST_BASE = "https://external-api-read.kalshi.com";
+
+const clients = new Set();
+
+let ws = null;
+let retryTimer = null;
+let subId = 1;
+let tickerSid = null;
+let orderbookSid = null;
+let lastOrderbookSeq = null;
+let orderbookNeedsSnapshot = true;
+let refreshingMarket = false;
 
 const orderBook = {
   yes: {},
   no: {}
 };
 
-let latest = {
+const latest = {
   connected: false,
   cfPrice: null,
   cfTimestamp: null,
@@ -40,31 +51,18 @@ let latest = {
   errors: []
 };
 
-const clients = new Set();
 
-let ws = null;
-let retryTimer = null;
-let subId = 1;
-
-let orderbookSid = null;
-let tickerSid = null;
-
-let lastOrderbookSeq = null;
-let orderbookNeedsSnapshot = false;
-let refreshingMarket = false;
-
-
-// SEND DASHBOARD UPDATES
+// BROADCAST DASHBOARD UPDATES
 
 function broadcast() {
-  const msg = JSON.stringify({
+  const payload = JSON.stringify({
     type: "snapshot",
     data: latest
   });
 
-  for (const c of clients) {
-    if (c.readyState === WebSocket.OPEN) {
-      c.send(msg);
+  for (const client of clients) {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(payload);
     }
   }
 }
@@ -72,13 +70,23 @@ function broadcast() {
 
 // ERROR HANDLING
 
-function setError(e) {
+function setError(error) {
+  const message = String(
+    error && error.message ? error.message : error
+  ).slice(0, 240);
+
   latest.errors = [
-    String(e).slice(0, 240),
-    ...latest.errors
+    message,
+    ...latest.errors.filter(item => item !== message)
   ].slice(0, 4);
 
   broadcast();
+}
+
+function clearError(message) {
+  latest.errors = latest.errors.filter(
+    item => item !== message
+  );
 }
 
 
@@ -89,7 +97,9 @@ function signedHeaders(pathToSign) {
     !KEY_ID ||
     (!KEY_PATH && !process.env.KALSHI_PRIVATE_KEY)
   ) {
-    throw new Error("Missing Kalshi API credentials.");
+    throw new Error(
+      "Missing Kalshi API credentials. Check Render environment variables."
+    );
   }
 
   const keyText = process.env.KALSHI_PRIVATE_KEY
@@ -98,10 +108,10 @@ function signedHeaders(pathToSign) {
 
   const privateKey = crypto.createPrivateKey(keyText);
 
-  const ts = Date.now().toString();
+  const timestamp = Date.now().toString();
 
   const message = Buffer.from(
-    ts + "GET" + pathToSign
+    timestamp + "GET" + pathToSign
   );
 
   let signature;
@@ -125,9 +135,8 @@ function signedHeaders(pathToSign) {
 
   return {
     "KALSHI-ACCESS-KEY": KEY_ID,
-    "KALSHI-ACCESS-SIGNATURE":
-      signature.toString("base64"),
-    "KALSHI-ACCESS-TIMESTAMP": ts
+    "KALSHI-ACCESS-SIGNATURE": signature.toString("base64"),
+    "KALSHI-ACCESS-TIMESTAMP": timestamp
   };
 }
 
@@ -135,52 +144,39 @@ function signedHeaders(pathToSign) {
 // GET ACTIVE XRP MARKET
 
 async function getActiveMarket() {
-  const p =
+  const requestPath =
     "/trade-api/v2/markets?series_ticker=KXXRP15M&status=open";
 
-  const url =
-    "https://external-api-read.kalshi.com" + p;
+  const response = await fetch(
+    REST_BASE + requestPath,
+    {
+      headers: signedHeaders("/trade-api/v2/markets")
+    }
+  );
 
-  const r = await fetch(url, {
-    headers: signedHeaders("/trade-api/v2/markets")
-  });
-
-  if (!r.ok) {
+  if (!response.ok) {
     throw new Error(
-      "Kalshi market REST HTTP " + r.status
+      "Kalshi market REST HTTP " + response.status
     );
   }
 
-  const j = await r.json();
+  const body = await response.json();
 
-  const markets = j.markets || [];
+  const markets = body.markets || [];
 
-  const m =
-    markets.find(x => x.status === "active") ||
+  const market =
+    markets.find(item => item.status === "active") ||
     markets[0];
 
-  if (!m) {
+  if (!market) {
     throw new Error("No open KXXRP15M market found");
   }
 
-  latest.marketTicker = m.ticker;
-  latest.marketStatus = m.status;
-
-  latest.strike =
-    m.floor_strike ?? m.strike ?? null;
-
-  latest.yesBid = m.yes_bid ?? null;
-  latest.yesAsk = m.yes_ask ?? null;
-  latest.noBid = m.no_bid ?? null;
-  latest.noAsk = m.no_ask ?? null;
-
-  broadcast();
-
-  return m;
+  return market;
 }
 
 
-// REQUEST A FRESH ORDERBOOK SNAPSHOT
+// REQUEST ORDERBOOK SNAPSHOT
 
 function requestOrderbookSnapshot() {
   if (
@@ -204,16 +200,31 @@ function requestOrderbookSnapshot() {
 }
 
 
-// CALCULATE BEST ORDERBOOK PRICES
+// CLEAR ORDERBOOK
+
+function clearOrderbook() {
+  orderBook.yes = {};
+  orderBook.no = {};
+
+  latest.yesBid = null;
+  latest.yesAsk = null;
+  latest.noBid = null;
+  latest.noAsk = null;
+}
+
+
+// UPDATE ORDERBOOK QUOTES
 
 function updateOrderbookQuotes() {
   const yesPrices = Object.keys(orderBook.yes)
-    .filter(p => orderBook.yes[p] > 0)
-    .map(Number);
+    .filter(price => Number(orderBook.yes[price]) > 0)
+    .map(Number)
+    .filter(Number.isFinite);
 
   const noPrices = Object.keys(orderBook.no)
-    .filter(p => orderBook.no[p] > 0)
-    .map(Number);
+    .filter(price => Number(orderBook.no[price]) > 0)
+    .map(Number)
+    .filter(Number.isFinite);
 
   const bestYes = yesPrices.length
     ? Math.max(...yesPrices)
@@ -223,37 +234,38 @@ function updateOrderbookQuotes() {
     ? Math.max(...noPrices)
     : null;
 
-  // Always retain the calculated prices.
-  // A crossed-book warning should not erase them.
+  if (bestYes === null || bestNo === null) {
+    latest.yesBid = bestYes;
+    latest.noBid = bestNo;
 
-  latest.yesBid = bestYes;
-  latest.noBid = bestNo;
+    latest.yesAsk =
+      bestNo === null ? null : 1 - bestNo;
 
-  latest.yesAsk =
-    bestNo === null ? null : 1 - bestNo;
+    latest.noAsk =
+      bestYes === null ? null : 1 - bestYes;
 
-  latest.noAsk =
-    bestYes === null ? null : 1 - bestYes;
+    broadcast();
+    return;
+  }
 
-  // Check whether the complementary bids cross.
+  const combinedBids = bestYes + bestNo;
 
-  if (
-    bestYes !== null &&
-    bestNo !== null &&
-    bestYes + bestNo > 1.001
-  ) {
-    if (
-      !latest.errors.includes(
-        "Order book crossed or out of sync"
-      )
-    ) {
-      latest.errors.push(
-        "Order book crossed or out of sync"
-      );
+  if (combinedBids > 1.001) {
+    const warning = "Order book crossed or out of sync";
 
-      latest.errors =
-        latest.errors.slice(0, 4);
+    if (!latest.errors.includes(warning)) {
+      latest.errors = [
+        warning,
+        ...latest.errors
+      ].slice(0, 4);
     }
+
+    // Do not publish crossed quotes as valid prices.
+
+    latest.yesBid = null;
+    latest.yesAsk = null;
+    latest.noBid = null;
+    latest.noAsk = null;
 
     console.log(
       "ORDERBOOK CROSS WARNING:",
@@ -262,23 +274,28 @@ function updateOrderbookQuotes() {
       "NO:",
       bestNo,
       "TOTAL:",
-      bestYes + bestNo
+      combinedBids
     );
 
   } else {
-    latest.errors = latest.errors.filter(
-      e => e !== "Order book crossed or out of sync"
-    );
+    clearError("Order book crossed or out of sync");
+
+    latest.yesBid = bestYes;
+    latest.noBid = bestNo;
+
+    latest.yesAsk = 1 - bestNo;
+    latest.noAsk = 1 - bestYes;
   }
+
+  broadcast();
 }
 
 
-// CHECK FOR NEW 15-MINUTE MARKET
+// CHECK FOR NEW XRP MARKET
 
 async function refreshActiveMarket() {
-  if (refreshingMarket) return;
-
   if (
+    refreshingMarket ||
     !ws ||
     ws.readyState !== WebSocket.OPEN ||
     !tickerSid ||
@@ -290,30 +307,22 @@ async function refreshActiveMarket() {
   refreshingMarket = true;
 
   try {
+    const market = await getActiveMarket();
+
     const oldTicker = latest.marketTicker;
-
-    const savedQuotes = {
-      yesBid: latest.yesBid,
-      yesAsk: latest.yesAsk,
-      noBid: latest.noBid,
-      noAsk: latest.noAsk
-    };
-
-    const m = await getActiveMarket();
-
-    const newTicker = m.ticker;
+    const newTicker = market.ticker;
 
     if (oldTicker === newTicker) {
-      latest.yesBid = savedQuotes.yesBid;
-      latest.yesAsk = savedQuotes.yesAsk;
-      latest.noBid = savedQuotes.noBid;
-      latest.noAsk = savedQuotes.noAsk;
+      latest.marketStatus = market.status;
+
+      latest.strike =
+        market.floor_strike ??
+        market.strike ??
+        latest.strike;
 
       broadcast();
       return;
     }
-
-    if (!oldTicker) return;
 
     console.log(
       "MARKET ROLLOVER:",
@@ -322,16 +331,18 @@ async function refreshActiveMarket() {
       newTicker
     );
 
-    orderBook.yes = {};
-    orderBook.no = {};
+    latest.marketTicker = newTicker;
+    latest.marketStatus = market.status;
+
+    latest.strike =
+      market.floor_strike ??
+      market.strike ??
+      null;
+
+    clearOrderbook();
 
     lastOrderbookSeq = null;
     orderbookNeedsSnapshot = true;
-
-    latest.yesBid = null;
-    latest.yesAsk = null;
-    latest.noBid = null;
-    latest.noAsk = null;
 
     // ADD NEW TICKER MARKET
 
@@ -341,8 +352,7 @@ async function refreshActiveMarket() {
       params: {
         sids: [tickerSid],
         market_tickers: [newTicker],
-        action: "add_markets",
-        send_initial_snapshot: true
+        action: "add_markets"
       }
     }));
 
@@ -358,28 +368,32 @@ async function refreshActiveMarket() {
       }
     }));
 
-    // REQUEST NEW ORDERBOOK SNAPSHOT
+    // REQUEST NEW SNAPSHOT
 
     requestOrderbookSnapshot();
 
-    // REMOVE OLD MARKET SUBSCRIPTIONS
+    // REMOVE OLD MARKET
 
-    for (const sid of [tickerSid, orderbookSid]) {
-      ws.send(JSON.stringify({
-        id: subId++,
-        cmd: "update_subscription",
-        params: {
-          sids: [sid],
-          market_tickers: [oldTicker],
-          action: "delete_markets"
-        }
-      }));
+    if (oldTicker) {
+      for (const sid of [tickerSid, orderbookSid]) {
+        ws.send(JSON.stringify({
+          id: subId++,
+          cmd: "update_subscription",
+          params: {
+            sids: [sid],
+            market_tickers: [oldTicker],
+            action: "delete_markets"
+          }
+        }));
+      }
     }
 
     broadcast();
 
-  } catch (e) {
-    setError("Market refresh error: " + e.message);
+  } catch (error) {
+    setError(
+      "Market refresh error: " + error.message
+    );
 
   } finally {
     refreshingMarket = false;
@@ -401,36 +415,38 @@ function connect() {
   }
 
   try {
-    const wsPath = "/trade-api/ws/v2";
-
-    const headers = signedHeaders(wsPath);
-
-    ws = new WebSocket(WS_URL, { headers });
-
-    // CONNECTION OPENED
+    ws = new WebSocket(
+      WS_URL,
+      {
+        headers: signedHeaders("/trade-api/ws/v2")
+      }
+    );
 
     ws.on("open", async () => {
       latest.connected = true;
       latest.errors = [];
 
-      orderbookSid = null;
       tickerSid = null;
+      orderbookSid = null;
 
       lastOrderbookSeq = null;
       orderbookNeedsSnapshot = true;
 
+      clearOrderbook();
       broadcast();
 
       try {
-        await getActiveMarket();
+        const market = await getActiveMarket();
 
-        orderBook.yes = {};
-        orderBook.no = {};
+        latest.marketTicker = market.ticker;
+        latest.marketStatus = market.status;
 
-        latest.yesBid = null;
-        latest.yesAsk = null;
-        latest.noBid = null;
-        latest.noAsk = null;
+        latest.strike =
+          market.floor_strike ??
+          market.strike ??
+          null;
+
+        broadcast();
 
         // SUBSCRIBE TO XRP CF BENCHMARKS
 
@@ -443,58 +459,52 @@ function connect() {
           }
         }));
 
-        // ADDITIONAL INDEX SUBSCRIPTION
+        // SUBSCRIBE TO TICKER AND ORDERBOOK
 
         ws.send(JSON.stringify({
           id: subId++,
           cmd: "subscribe",
           params: {
-            channels: ["cfbenchmarks_value"],
-            index_ids: ["all"]
+            channels: [
+              "ticker",
+              "orderbook_delta"
+            ],
+            market_tickers: [
+              latest.marketTicker
+            ]
           }
         }));
 
-        // SUBSCRIBE TO KALSHI TICKER AND ORDERBOOK
-
-        if (latest.marketTicker) {
-          ws.send(JSON.stringify({
-            id: subId++,
-            cmd: "subscribe",
-            params: {
-              channels: ["ticker", "orderbook_delta"],
-              market_tickers: [latest.marketTicker]
-            }
-          }));
-        }
-
-      } catch (e) {
-        setError(e);
+      } catch (error) {
+        setError(error);
       }
     });
 
 
-    // HANDLE ALL INCOMING MESSAGES
+    // HANDLE INCOMING MESSAGES
 
-    ws.on("message", (raw) => {
+    ws.on("message", raw => {
       latest.lastMessage = new Date().toISOString();
 
       try {
-        const m = JSON.parse(raw.toString());
+        const message = JSON.parse(raw.toString());
 
-        const d = m.msg || m.data || m;
-
-        console.log(
-          "KALSHI RAW MESSAGE:",
-          raw.toString()
-        );
+        const data =
+          message.msg ||
+          message.data ||
+          message;
 
 
         // SUBSCRIPTION IDS
 
-        if (m.type === "subscribed" && m.msg) {
-
-          if (m.msg.channel === "orderbook_delta") {
-            orderbookSid = m.msg.sid;
+        if (
+          message.type === "subscribed" &&
+          message.msg
+        ) {
+          if (
+            message.msg.channel === "orderbook_delta"
+          ) {
+            orderbookSid = message.msg.sid;
 
             console.log(
               "ORDERBOOK SID:",
@@ -502,8 +512,10 @@ function connect() {
             );
           }
 
-          if (m.msg.channel === "ticker") {
-            tickerSid = m.msg.sid;
+          if (
+            message.msg.channel === "ticker"
+          ) {
+            tickerSid = message.msg.sid;
 
             console.log(
               "TICKER SID:",
@@ -513,26 +525,30 @@ function connect() {
         }
 
 
-        if (
-          m.type === "subscribed" ||
-          m.type === "subscription"
-        ) {
-          console.log(
-            "SUBSCRIPTION RESPONSE:",
-            JSON.stringify(m)
+        // WEBSOCKET ERRORS
+
+        if (message.type === "error") {
+          setError(
+            "Kalshi WebSocket error: " +
+            JSON.stringify(data)
           );
         }
 
 
         // XRP CF BENCHMARKS PRICE
 
-        if (m.type === "cfbenchmarks_value") {
-          const cf = typeof d.data === "string"
-            ? JSON.parse(d.data)
-            : (d.data || d);
+        if (
+          message.type === "cfbenchmarks_value"
+        ) {
+          const cf =
+            typeof data.data === "string"
+              ? JSON.parse(data.data)
+              : (data.data || data);
 
           const indexId =
-            d.index_id || cf.index_id || cf.id;
+            data.index_id ||
+            cf.index_id ||
+            cf.id;
 
           if (
             indexId === "XRPUSD_RTI" ||
@@ -540,11 +556,11 @@ function connect() {
           ) {
             const value =
               cf.value ??
-              d.value_usd ??
-              d.value ??
-              d.index_value ??
-              d.price ??
-              d.cfbenchmarks_value;
+              data.value_usd ??
+              data.value ??
+              data.index_value ??
+              data.price ??
+              data.cfbenchmarks_value;
 
             if (
               value !== undefined &&
@@ -554,185 +570,202 @@ function connect() {
 
               latest.cfTimestamp =
                 cf.time ??
-                d.source_ts_ms ??
-                d.ts_ms ??
-                d.timestamp ??
+                data.source_ts_ms ??
+                data.ts_ms ??
+                data.timestamp ??
                 Date.now();
             }
           }
         }
 
 
-        // ORDERBOOK SNAPSHOT AND SEQUENCE TRACKING
+        // ORDERBOOK SNAPSHOTS AND DELTAS
+        // Track sequence numbers for the entire subscription.
 
         if (
-          m.sid === orderbookSid &&
-          Number.isFinite(m.seq) &&
+          message.sid === orderbookSid &&
+          Number.isFinite(message.seq) &&
           (
-            m.type === "orderbook_snapshot" ||
-            m.type === "orderbook_delta"
-          ) &&
-          d.market_ticker === latest.marketTicker
+            message.type === "orderbook_snapshot" ||
+            message.type === "orderbook_delta"
+          )
         ) {
+          const ticker = data.market_ticker;
 
-          // NEW ORDERBOOK SNAPSHOT
+          // NEW SNAPSHOT
 
-          if (m.type === "orderbook_snapshot") {
-            lastOrderbookSeq = m.seq;
+          if (
+            message.type === "orderbook_snapshot"
+          ) {
+            lastOrderbookSeq = message.seq;
 
-            orderbookNeedsSnapshot = false;
-
-            orderBook.yes = {};
-            orderBook.no = {};
-
-            const yesLevels =
-              d.yes_dollars_fp || [];
-
-            const noLevels =
-              d.no_dollars_fp || [];
-
-            for (const level of yesLevels) {
-              orderBook.yes[level[0]] =
-                Number(level[1]);
-            }
-
-            for (const level of noLevels) {
-              orderBook.no[level[0]] =
-                Number(level[1]);
-            }
-
-            console.log(
-              "ORDERBOOK SNAPSHOT RECEIVED:",
-              m.seq
-            );
-
-            updateOrderbookQuotes();
-          }
-
-
-          // ORDERBOOK DELTA
-
-          else if (m.type === "orderbook_delta") {
-
-            if (orderbookNeedsSnapshot) {
-              // Wait for a fresh snapshot.
-            }
-
-            else if (
-              lastOrderbookSeq === null ||
-              m.seq !== lastOrderbookSeq + 1
-            ) {
-
-              console.log(
-                "ORDERBOOK SEQUENCE GAP:",
-                lastOrderbookSeq,
-                "->",
-                m.seq
-              );
-
+            if (ticker === latest.marketTicker) {
               orderBook.yes = {};
               orderBook.no = {};
 
-              lastOrderbookSeq = null;
-
-              orderbookNeedsSnapshot = true;
-
-              latest.yesBid = null;
-              latest.yesAsk = null;
-              latest.noBid = null;
-              latest.noAsk = null;
-
-              requestOrderbookSnapshot();
-            }
-
-            else {
-              lastOrderbookSeq = m.seq;
-
-              const side = d.side;
-              const price = d.price_dollars;
-              const delta = Number(d.delta_fp);
-
-              if (
-                (side === "yes" || side === "no") &&
-                price !== undefined &&
-                Number.isFinite(delta)
+              for (
+                const level of (
+                  data.yes_dollars_fp || []
+                )
               ) {
-                const book = orderBook[side];
+                const price = String(level[0]);
+                const size = Number(level[1]);
 
-                const newSize =
-                  (book[price] || 0) + delta;
-
-                if (newSize <= 0) {
-                  delete book[price];
-                } else {
-                  book[price] = newSize;
+                if (
+                  Number.isFinite(size) &&
+                  size > 0
+                ) {
+                  orderBook.yes[price] = size;
                 }
               }
+
+              for (
+                const level of (
+                  data.no_dollars_fp || []
+                )
+              ) {
+                const price = String(level[0]);
+                const size = Number(level[1]);
+
+                if (
+                  Number.isFinite(size) &&
+                  size > 0
+                ) {
+                  orderBook.no[price] = size;
+                }
+              }
+
+              orderbookNeedsSnapshot = false;
+
+              console.log(
+                "ORDERBOOK SNAPSHOT RECEIVED:",
+                ticker,
+                "SEQ:",
+                message.seq
+              );
 
               updateOrderbookQuotes();
             }
           }
+
+          // ORDERBOOK DELTA
+
+          else {
+            const expectedSeq =
+              lastOrderbookSeq === null
+                ? null
+                : lastOrderbookSeq + 1;
+
+            if (
+              expectedSeq === null ||
+              message.seq !== expectedSeq
+            ) {
+              console.log(
+                "ORDERBOOK SEQUENCE GAP:",
+                lastOrderbookSeq,
+                "->",
+                message.seq
+              );
+
+              lastOrderbookSeq = message.seq;
+              orderbookNeedsSnapshot = true;
+
+              clearOrderbook();
+              requestOrderbookSnapshot();
+
+            } else {
+              lastOrderbookSeq = message.seq;
+
+              if (
+                ticker === latest.marketTicker &&
+                !orderbookNeedsSnapshot
+              ) {
+                const side = data.side;
+                const price = String(
+                  data.price_dollars
+                );
+
+                const delta = Number(
+                  data.delta_fp
+                );
+
+                if (
+                  (side === "yes" || side === "no") &&
+                  Number.isFinite(delta)
+                ) {
+                  const book = orderBook[side];
+
+                  const newSize =
+                    (book[price] || 0) + delta;
+
+                  if (newSize <= 0) {
+                    delete book[price];
+                  } else {
+                    book[price] = newSize;
+                  }
+
+                  updateOrderbookQuotes();
+                }
+              }
+            }
+          }
         }
 
 
-        // KALSHI MARKET TICKER
-
-        if (
-          m.type === "ticker" &&
-          d.market_ticker === latest.marketTicker
-        ) {
-          latest.yesBid =
-            d.yes_bid ?? latest.yesBid;
-
-          latest.yesAsk =
-            d.yes_ask ?? latest.yesAsk;
-
-          latest.noBid =
-            d.no_bid ?? latest.noBid;
-
-          latest.noAsk =
-            d.no_ask ?? latest.noAsk;
-        }
+        // IMPORTANT:
+        // Ticker messages do not overwrite orderbook quotes.
+        // The orderbook feed is the only source for those fields.
 
         broadcast();
 
-      } catch (e) {
+      } catch (error) {
         setError(
-          "Message parsing error: " + e.message
+          "Message parsing error: " + error.message
         );
       }
     });
 
 
-    // CONNECTION CLOSED - RECONNECT
+    // CONNECTION CLOSED
 
     ws.on("close", () => {
       latest.connected = false;
 
-      orderbookSid = null;
       tickerSid = null;
+      orderbookSid = null;
 
+      lastOrderbookSeq = null;
+      orderbookNeedsSnapshot = true;
+
+      clearOrderbook();
       broadcast();
 
       clearTimeout(retryTimer);
 
-      retryTimer = setTimeout(connect, 5000);
+      retryTimer = setTimeout(
+        connect,
+        5000
+      );
     });
 
 
     // WEBSOCKET ERRORS
 
-    ws.on("error", (e) => {
-      setError("WebSocket error: " + e.message);
+    ws.on("error", error => {
+      setError(
+        "WebSocket error: " + error.message
+      );
     });
 
-
-  } catch (e) {
-    setError(e);
+  } catch (error) {
+    setError(error);
 
     clearTimeout(retryTimer);
 
-    retryTimer = setTimeout(connect, 5000);
+    retryTimer = setTimeout(
+      connect,
+      5000
+    );
   }
 }
 
@@ -760,23 +793,26 @@ const wss = new WebSocket.Server({
   path: "/live"
 });
 
-wss.on("connection", c => {
-  clients.add(c);
+wss.on("connection", client => {
+  clients.add(client);
 
-  c.send(JSON.stringify({
+  client.send(JSON.stringify({
     type: "snapshot",
     data: latest
   }));
 
-  c.on("close", () => {
-    clients.delete(c);
+  client.on("close", () => {
+    clients.delete(client);
   });
 });
 
 
-// CHECK FOR MARKET ROLLOVER EVERY 10 SECONDS
+// CHECK FOR MARKET ROLLOVER
 
-setInterval(refreshActiveMarket, 10000);
+setInterval(
+  refreshActiveMarket,
+  10000
+);
 
 
 // START KALSHI CONNECTION
