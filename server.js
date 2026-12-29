@@ -26,6 +26,7 @@ const clients = new Set();
 let ws = null, retryTimer = null, subId = 1;
 let orderbookSid = null;
 let tickerSid = null;
+let refreshingMarket = false;
 function broadcast() {
   const msg = JSON.stringify({type:"snapshot", data:latest});
   for (const c of clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
@@ -87,7 +88,8 @@ async function getActiveMarket() {
   broadcast(); return m;
 }
 async function refreshActiveMarket() {
-  if (
+    if (refreshingMarket) return;
+  refreshingMarket = true;
     !ws ||
     ws.readyState !== WebSocket.OPEN ||
     !tickerSid ||
