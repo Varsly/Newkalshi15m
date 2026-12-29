@@ -196,7 +196,12 @@ const noLevels = d.no_dollars_fp || [];
   const noPrices = Object.keys(orderBook.no)
     .filter(p => orderBook.no[p] > 0)
     .map(Number);
-
+console.log("ORDER BOOK CHECK:", {
+  bestYes: Math.max(...yesPrices),
+  bestNo: Math.max(...noPrices),
+  yesLevels: yesPrices.length,
+  noLevels: noPrices.length
+});
   const bestYes = yesPrices.length ? Math.max(...yesPrices) : null;
   const bestNo = noPrices.length ? Math.max(...noPrices) : null;
 
