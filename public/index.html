@@ -296,8 +296,85 @@ async function update() {
   }
 }
 
+
+const priceHistory = [];
+
+function analyze() {
+  const price = Number($("price").textContent.replace("$", ""));
+  const strike = Number($("strike").textContent.replace("$", ""));
+
+  if (!Number.isFinite(price) || !Number.isFinite(strike) ||
+      price <= 0 || strike <= 0) {
+    $("prediction").textContent = "WAITING FOR DATA";
+    return;
+  }
+
+  const now = Date.now();
+
+  priceHistory.push({ price, time: now });
+
+  while (priceHistory.length > 300) {
+    priceHistory.shift();
+  }
+
+  const recent = priceHistory.filter(
+    p => now - p.time <= 60000
+  );
+
+  if (recent.length < 5) {
+    $("prediction").textContent = "CALIBRATING";
+    $("direction").textContent =
+      "Collecting price history for momentum analysis";
+    return;
+  }
+
+  const first = recent[0].price;
+  const change = price - first;
+  const distance = price - strike;
+
+  const momentum = change / price * 10000;
+  const proximity = distance / price * 10000;
+
+  let score = 50 + momentum * 8 + proximity * 12;
+
+  score = Math.max(5, Math.min(95, score));
+
+  const yes = Math.round(score);
+  const no = 100 - yes;
+
+  $("yesScore").textContent = yes + "%";
+  $("noScore").textContent = no + "%";
+
+  if (yes >= 60) {
+    $("prediction").textContent = "YES FAVORED";
+    $("prediction").className = "value green";
+  } else if (no >= 60) {
+    $("prediction").textContent = "NO FAVORED";
+    $("prediction").className = "value red";
+  } else {
+    $("prediction").textContent = "NO CLEAR EDGE";
+    $("prediction").className = "value yellow";
+  }
+
+  $("direction").textContent =
+    "60-second momentum: " + momentum.toFixed(2) +
+    " basis points | Strike distance: " +
+    proximity.toFixed(2) + " basis points";
+
+  $("signal").textContent =
+    "Experimental directional score — not a calibrated probability";
+}
+
+const originalUpdate = update;
+
+update = async function() {
+  await originalUpdate();
+  analyze();
+};
+
 update();
 setInterval(update, 1000);
+
 </script>
 
 </body>
