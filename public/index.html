@@ -158,6 +158,7 @@ h1 {
   <div class="card">
     <div class="label">Market Strike</div>
     <div class="value yellow" id="strike">---</div>
+    <div class="subtitle" id="strikeTime">Waiting for Kalshi strike feed...</div>
   </div>
 
   <div class="card">
@@ -259,7 +260,11 @@ async function update() {
       ? "Feed time: " + new Date(Number(data.cfTimestamp)).toLocaleTimeString()
       : "Waiting for benchmark timestamp";
 
-    $("strike").textContent = money(data.strike, 4);
+    $("strike").textContent = money(data.strike, 6);
+    $("strikeTime").textContent = data.strikeUpdatedAt
+      ? "Kalshi " + (data.strikeType || "strike") + " · updated " +
+        new Date(Number(data.strikeUpdatedAt)).toLocaleTimeString()
+      : "Waiting for official Kalshi market metadata";
 
     $("marketStatus").textContent =
       data.marketStatus || "---";
