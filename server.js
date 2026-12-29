@@ -358,4 +358,5 @@ app.get("/api/status",(req,res)=>res.json(latest));
 const server=app.listen(PORT,()=>console.log("XRP live feed server listening on "+PORT));
 const wss=new WebSocket.Server({server,path:"/live"});
 wss.on("connection",c=>{clients.add(c);c.send(JSON.stringify({type:"snapshot",data:latest}));c.on("close",()=>clients.delete(c));});
+setInterval(refreshActiveMarket, 10000);
 connect();
