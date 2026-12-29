@@ -115,6 +115,9 @@ ws.on("message", (raw) => {
   try {
     const m = JSON.parse(raw.toString());
     console.log("KALSHI RAW MESSAGE:", raw.toString());
+    if (m.type === "orderbook_snapshot") {
+  console.log("SNAPSHOT DATA:", JSON.stringify(m.msg));
+    }
     const d = m.msg || m.data || m;
     const channel = m.channel || "";
 
