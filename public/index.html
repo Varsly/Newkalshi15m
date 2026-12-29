@@ -297,83 +297,193 @@ async function update() {
 }
 
 
-const priceHistory = [];
 
-function analyze() {
+const history = [];
+let lastPrediction = null;
+let lastMarketTicker = "";
+
+function getExpiry(ticker) {
+  const m = ticker && ticker.match(/-(\d{2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2})(\d{2})(\d{2})-/);
+
+  if (!m) return null;
+
+  const months = {
+    JAN:0, FEB:1, MAR:2, APR:3, MAY:4, JUN:5,
+    JUL:6, AUG:7, SEP:8, OCT:9, NOV:10, DEC:11
+  };
+
+  const year = 2000 + Number(m[1]);
+  const month = months[m[2]];
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+
+  // Kalshi's short-dated ticker time is Eastern Time.
+  // Convert Eastern wall-clock time to UTC, accounting for DST.
+  const target = Date.UTC(year, month, day, hour, minute);
+  let guess = target;
+
+  for (let i = 0; i < 3; i++) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }).formatToParts(new Date(guess));
+
+    const get = type => Number(parts.find(p => p.type === type).value);
+
+    const easternAsUTC = Date.UTC(
+      get("year"), get("month") - 1, get("day"),
+      get("hour"), get("minute")
+    );
+
+    guess += target - easternAsUTC;
+  }
+
+  return guess;
+}
+
+function normalCDF(z) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989423 * Math.exp(-z * z / 2);
+  const p = d * t * (
+    0.3193815 +
+    t * (-0.3565638 +
+    t * (1.781478 +
+    t * (-1.821256 +
+    t * 1.330274)))
+  );
+
+  return z >= 0 ? 1 - p : p;
+}
+
+function analyzeMarket() {
   const price = Number($("price").textContent.replace("$", ""));
   const strike = Number($("strike").textContent.replace("$", ""));
+  const ticker = $("ticker").textContent;
 
   if (!Number.isFinite(price) || !Number.isFinite(strike) ||
-      price <= 0 || strike <= 0) {
+      price <= 0 || strike <= 0 || ticker === "Waiting...") {
     $("prediction").textContent = "WAITING FOR DATA";
     return;
   }
 
   const now = Date.now();
 
-  priceHistory.push({ price, time: now });
-
-  while (priceHistory.length > 300) {
-    priceHistory.shift();
+  if (ticker !== lastMarketTicker) {
+    history.length = 0;
+    lastMarketTicker = ticker;
+    lastPrediction = null;
   }
 
-  const recent = priceHistory.filter(
-    p => now - p.time <= 60000
-  );
+  history.push({ price, time: now });
 
-  if (recent.length < 5) {
+  while (history.length > 1200) history.shift();
+
+  const getChange = seconds => {
+    const old = history.find(p => now - p.time >= seconds * 1000);
+    return old ? (price / old.price - 1) * 100 : null;
+  };
+
+  const m5 = getChange(5);
+  const m15 = getChange(15);
+  const m60 = getChange(60);
+  const m180 = getChange(180);
+
+  const returns = [];
+
+  for (let i = 1; i < history.length; i++) {
+    if (now - history[i].time <= 60000) {
+      returns.push(Math.log(history[i].price / history[i - 1].price));
+    }
+  }
+
+  const avg = returns.reduce((a, b) => a + b, 0) /
+    Math.max(returns.length, 1);
+
+  const variance = returns.reduce(
+    (a, b) => a + Math.pow(b - avg, 2), 0
+  ) / Math.max(returns.length - 1, 1);
+
+  const sigma = Math.sqrt(variance);
+
+  const expiry = getExpiry(ticker);
+  const remaining = expiry ? Math.max(0, (expiry - now) / 1000) : null;
+
+  const distance = Math.log(price / strike);
+
+  if (history.length < 60 || m60 === null || sigma === 0) {
     $("prediction").textContent = "CALIBRATING";
-    $("direction").textContent =
-      "Collecting price history for momentum analysis";
+    $("direction").textContent = "Gathering live volatility and momentum";
+    $("yesScore").textContent = "--%";
+    $("noScore").textContent = "--%";
+    $("signal").textContent = "Need more live price history";
     return;
   }
 
-  const first = recent[0].price;
-  const change = price - first;
-  const distance = price - strike;
+  // Short-term weighted momentum estimate.
+  const momentum =
+    (m5 || 0) * 0.15 +
+    (m15 || 0) * 0.25 +
+    m60 * 0.40 +
+    (m180 || m60) * 0.20;
 
-  const momentum = change / price * 10000;
-  const proximity = distance / price * 10000;
+  // Estimate remaining volatility from observed 1-second returns.
+  // This is a rough model, not a calibrated market probability.
+  const horizon = remaining === null ? 900 : remaining;
+  const projectedSigma = sigma * Math.sqrt(Math.max(horizon, 1));
 
-  let score = 50 + momentum * 8 + proximity * 12;
+  const drift = momentum / 100 * Math.min(horizon / 60, 3) * 0.15;
 
-  score = Math.max(5, Math.min(95, score));
+  const z = (distance + drift) /
+    Math.max(projectedSigma, 0.00000001);
 
-  const yes = Math.round(score);
+  let probabilityYes = normalCDF(z);
+
+  probabilityYes = Math.max(0.01, Math.min(0.99, probabilityYes));
+
+  const yes = Math.round(probabilityYes * 100);
   const no = 100 - yes;
 
   $("yesScore").textContent = yes + "%";
   $("noScore").textContent = no + "%";
 
-  if (yes >= 60) {
+  $("direction").textContent =
+    "5s: " + (m5 === null ? "--" : m5.toFixed(4)) +
+    "% | 15s: " + (m15 === null ? "--" : m15.toFixed(4)) +
+    "% | 60s: " + m60.toFixed(4) +
+    "% | 3m: " + (m180 === null ? "--" : m180.toFixed(4)) + "%";
+
+  $("signal").textContent =
+    "Volatility: " + (sigma * 100).toFixed(5) +
+    "% per second | Time left: " +
+    (remaining === null ? "unknown" : Math.ceil(remaining) + " sec");
+
+  if (yes >= 65) {
     $("prediction").textContent = "YES FAVORED";
     $("prediction").className = "value green";
-  } else if (no >= 60) {
+  } else if (no >= 65) {
     $("prediction").textContent = "NO FAVORED";
     $("prediction").className = "value red";
   } else {
-    $("prediction").textContent = "NO CLEAR EDGE";
+    $("prediction").textContent = "NO TRADE";
     $("prediction").className = "value yellow";
   }
 
-  $("direction").textContent =
-    "60-second momentum: " + momentum.toFixed(2) +
-    " basis points | Strike distance: " +
-    proximity.toFixed(2) + " basis points";
-
-  $("signal").textContent =
-    "Experimental directional score — not a calibrated probability";
+  lastPrediction = {
+    time: now,
+    price,
+    strike,
+    yes,
+    no,
+    ticker
+  };
 }
-
-const originalUpdate = update;
-
-update = async function() {
-  await originalUpdate();
-  analyze();
-};
 
 update();
 setInterval(update, 1000);
+setInterval(analyzeMarket, 1000);
+
 
 </script>
 
