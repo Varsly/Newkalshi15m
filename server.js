@@ -438,9 +438,113 @@ if (
                 sids: [orderbookSid],
                 market_tickers: [latest.marketTicker],
                 action: "get_snapshot"
+
+ws.on("message", (raw) => {
+  latest.lastMessage = new Date().toISOString();
+
+  try {
+    const m = JSON.parse(raw.toString());
+
+    // Subscription IDs
+    if (m.type === "subscribed" && m.msg) {
+      if (m.msg.channel === "orderbook_delta") {
+        orderbookSid = m.msg.sid;
+        console.log("ORDERBOOK SID:", orderbookSid);
+      }
+
+      if (m.msg.channel === "ticker") {
+        tickerSid = m.msg.sid;
+        console.log("TICKER SID:", tickerSid);
+      }
+    }
+
+    console.log("KALSHI RAW MESSAGE:", raw.toString());
+
+    if (m.type === "subscribed" || m.type === "subscription") {
+      console.log("SUBSCRIPTION RESPONSE:", JSON.stringify(m));
+    }
+
+    const d = m.msg || m.data || m;
+    const channel = m.channel || "";
+
+    // XRP CF Benchmarks price
+    if (m.type === "cfbenchmarks_value") {
+      const cf = typeof d.data === "string"
+        ? JSON.parse(d.data)
+        : (d.data || d);
+
+      const indexId = d.index_id || cf.id;
+
+      if (indexId === "XRPUSD_RTI") {
+        const value =
+          cf.value ??
+          d.value_usd ??
+          d.value ??
+          d.index_value ??
+          d.price ??
+          d.cfbenchmarks_value;
+
+        if (value !== undefined) {
+          latest.cfPrice = Number(value);
+          latest.cfTimestamp =
+            cf.time ?? d.source_ts_ms ?? d.ts_ms ??
+            d.timestamp ?? Date.now();
+        }
+      }
+    }
+
+    // Order book sequence tracking
+    if (
+      m.sid === orderbookSid &&
+      Number.isFinite(m.seq) &&
+      (m.type === "orderbook_snapshot" ||
+       m.type === "orderbook_delta")
+    ) {
+      if (m.type === "orderbook_snapshot") {
+        lastOrderbookSeq = m.seq;
+
+        if (d.market_ticker === latest.marketTicker) {
+          orderbookNeedsSnapshot = false;
+        }
+
+        console.log("ORDERBOOK SNAPSHOT RECEIVED:", m.seq);
+
+      } else if (m.type === "orderbook_delta") {
+        if (
+          !orderbookNeedsSnapshot &&
+          lastOrderbookSeq !== null &&
+          m.seq !== lastOrderbookSeq + 1
+        ) {
+          console.log(
+            "ORDERBOOK SEQUENCE GAP:",
+            lastOrderbookSeq,
+            "->",
+            m.seq
+          );
+
+          orderBook.yes = {};
+          orderBook.no = {};
+
+          lastOrderbookSeq = null;
+          orderbookNeedsSnapshot = true;
+
+          latest.yesBid = null;
+          latest.yesAsk = null;
+          latest.noBid = null;
+          latest.noAsk = null;
+
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              id: subId++,
+              cmd: "update_subscription",
+              params: {
+                sids: [orderbookSid],
+                market_tickers: [latest.marketTicker],
+                action: "get_snapshot"
               }
             }));
           }
+
         } else if (!orderbookNeedsSnapshot) {
           lastOrderbookSeq = m.seq;
         }
@@ -553,6 +657,7 @@ if (
     setError("Message parsing error: " + e.message);
   }
 });
+
 
     ws.on("close",()=>{latest.connected=false;broadcast();clearTimeout(retryTimer);retryTimer=setTimeout(connect,5000);});
   } catch(e) {
