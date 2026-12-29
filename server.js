@@ -351,6 +351,7 @@ console.log("ORDER BOOK CHECK:", {
 });
 
     ws.on("close",()=>{latest.connected=false;broadcast();clearTimeout(retryTimer);retryTimer=setTimeout(connect,5000);});
+    setInterval(refreshActiveMarket, 10000);
   }catch(e){setError(e);retryTimer=setTimeout(connect,5000);}
 }
 app.get("/api/status",(req,res)=>res.json(latest));
