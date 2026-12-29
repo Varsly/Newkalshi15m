@@ -28,7 +28,7 @@ function setError(e) {
   broadcast();
 }
 function signedHeaders(pathToSign) {
-  if (!KEY_ID || (!KEY_PATH && !process.env.KALSHI_PRIVATE_KEY)) throw new Error("Missing Kalshi API key ID/private key. Configure environment variables.");
+  if(!KEY_ID||(!KEY_PATH&&!process.env.KALSHI_PRIVATE_KEY)) throw new Error("Missing Kalshi API key ID/private key. Configure environment variables.");
   // On Render, store the PEM contents in KALSHI_PRIVATE_KEY (multiline or\\n escaped).
   // Locally, KEY_PATH can point to a PEM file. Never put either secret in public/.
   const keyText = process.env.KALSHI_PRIVATE_KEY
