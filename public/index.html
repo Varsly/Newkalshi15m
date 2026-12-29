@@ -440,7 +440,16 @@ function analyzeMarket() {
   // Estimate remaining volatility from observed 1-second returns.
   // This is a rough model, not a calibrated market probability.
   const horizon = remaining === null ? 900 : remaining;
-  const projectedSigma = sigma * Math.sqrt(Math.max(horizon, 1));
+  if (!Number.isFinite(sigma) || sigma <= 0 || returns.length < 30) {
+  $("prediction").textContent = "NO TRADE";
+  $("prediction").className = "value yellow";
+  $("yesScore").textContent = "--%";
+  $("noScore").textContent = "--%";
+  $("signal").textContent = "Insufficient volatility data — waiting for reliable readings";
+  return;
+}
+
+const projectedSigma = sigma * Math.sqrt(Math.max(horizon, 1));
 
   const drift = momentum / 100 * Math.min(horizon / 60, 3) * 0.15;
 
