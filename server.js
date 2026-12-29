@@ -91,6 +91,14 @@ function connect() {
         await getActiveMarket();
         // Subscribe to CF Benchmarks XRP index at the 1Hz channel.
         ws.send(JSON.stringify({id:subId++,cmd:"subscribe",params:{channels:["cfbenchmarks_value"],index_ids:["XRPUSDRTI"]}}));
+        ws.send(JSON.stringify({
+  id: subId++,
+  cmd: "subscribe",
+  params: {
+    channels: ["cfbenchmarks_value"],
+    index_ids: ["all"]
+  }
+}));
         // Subscribe to live market ticker/orderbook data.
         if(latest.marketTicker) ws.send(JSON.stringify({id:subId++,cmd:"subscribe",params:{channels:["ticker","orderbook_delta"],market_tickers:[latest.marketTicker]}}));
       } catch(e){setError(e);}
