@@ -585,7 +585,7 @@ ws.on("message", (raw) => {
     setError(e);
     retryTimer = setTimeout(connect, 5000);
   }
-  }
+  
 app.get("/api/status",(req,res)=>res.json(latest));
 const server=app.listen(PORT,()=>console.log("XRP live feed server listening on "+PORT));
 const wss=new WebSocket.Server({server,path:"/live"});
