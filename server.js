@@ -100,6 +100,7 @@ ws.on("message", (raw) => {
 
   try {
     const m = JSON.parse(raw.toString());
+    console.log("KALSHI RAW MESSAGE:", raw.toString());
     const d = m.msg || m.data || m;
     const channel = m.channel || "";
 
