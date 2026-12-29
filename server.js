@@ -13,7 +13,10 @@ const PORT = process.env.PORT || 8080;
 const KEY_ID = process.env.KALSHI_API_KEY_ID;
 const KEY_PATH = process.env.KALSHI_PRIVATE_KEY_PATH;
 const WS_URL = "wss://external-api-ws.kalshi.com/trade-api/ws/v2";
-
+const orderBook = {
+  yes: {},
+  no: {}
+};
 let latest = {
   connected: false, cfPrice: null, cfTimestamp: null,
   marketTicker: null, yesBid: null, yesAsk: null, noBid: null, noAsk: null,
