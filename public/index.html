@@ -412,7 +412,7 @@ function analyzeMarket() {
 
   const distance = Math.log(price / strike);
 
-  if (history.length < 60 || m60 === null || sigma === 0) {
+  if (history.length < 60 || m60 === null) {
     $("prediction").textContent = "CALIBRATING";
     $("direction").textContent = "Gathering live volatility and momentum";
     $("yesScore").textContent = "--%";
