@@ -95,26 +95,51 @@ function connect() {
         if(latest.marketTicker) ws.send(JSON.stringify({id:subId++,cmd:"subscribe",params:{channels:["ticker","orderbook_delta"],market_tickers:[latest.marketTicker]}}));
       } catch(e){setError(e);}
     });
-    ws.on("message",(raw)=>{
-      latest.lastMessage=new Date().toISOString();
-      try{
-        const m=JSON.parse(raw.toString());
-        const d=m.data||m.msg||m;
-        const channel=m.channel||m.type||"";
-        if(JSON.stringify(m).includes("XRPUSDRTI")){
-          const v=d.value??d.index_value??d.price??d.cfbenchmarks_value;
-          if(v!==undefined){latest.cfPrice=Number(v);latest.cfTimestamp=d.ts_ms??d.timestamp??Date.now();}
-        }
-        if(channel.includes("ticker")||d.market_ticker){
-          if(d.market_ticker===latest.marketTicker){
-            latest.yesBid=d.yes_bid??latest.yesBid;latest.yesAsk=d.yes_ask??latest.yesAsk;
-            latest.noBid=d.no_bid??latest.noBid;latest.noAsk=d.no_ask??latest.noAsk;
-          }
-        }
-        broadcast();
-      }catch(e){}
-    });
-    ws.on("error",e=>setError("WebSocket error: "+e.message));
+ws.on("message", (raw) => {
+  latest.lastMessage = new Date().toISOString();
+
+  try {
+    const m = JSON.parse(raw.toString());
+    const d = m.msg || m.data || m;
+    const channel = m.channel || "";
+
+    // XRP CF Benchmarks price
+    if (
+      d.index_id === "XRPUSDRTI" ||
+      d.index_id === "XRPUSD"
+    ) {
+      const value =
+        d.value ??
+        d.index_value ??
+        d.price ??
+        d.cfbenchmarks_value;
+
+      if (value !== undefined) {
+        latest.cfPrice = Number(value);
+        latest.cfTimestamp =
+          d.ts_ms ?? d.timestamp ?? Date.now();
+      }
+    }
+
+    // Kalshi market ticker
+    if (
+      channel.includes("ticker") ||
+      d.market_ticker === latest.marketTicker
+    ) {
+      if (d.market_ticker === latest.marketTicker) {
+        latest.yesBid = d.yes_bid ?? latest.yesBid;
+        latest.yesAsk = d.yes_ask ?? latest.yesAsk;
+        latest.noBid = d.no_bid ?? latest.noBid;
+        latest.noAsk = d.no_ask ?? latest.noAsk;
+      }
+    }
+
+    broadcast();
+  } catch (e) {
+    setError("Message parsing error: " + e.message);
+  }
+});
+
     ws.on("close",()=>{latest.connected=false;broadcast();clearTimeout(retryTimer);retryTimer=setTimeout(connect,5000);});
   }catch(e){setError(e);retryTimer=setTimeout(connect,5000);}
 }
