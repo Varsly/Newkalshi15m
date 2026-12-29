@@ -18,7 +18,7 @@ const KEY_ID = process.env.KALSHI_API_KEY_ID;
 const KEY_PATH = process.env.KALSHI_PRIVATE_KEY_PATH;
 
 const WS_URL = "wss://external-api-ws.kalshi.com/trade-api/ws/v2";
-const REST_BASE = "https://external-api-read.kalshi.com";
+const REST_BASE = "https://external-api.kalshi.com/trade-api/v2";
 
 const clients = new Set();
 
@@ -47,6 +47,9 @@ const latest = {
   noBid: null,
   noAsk: null,
   strike: null,
+  strikeType: null,
+  strikeUpdatedAt: null,
+  marketCloseTime: null,
   marketStatus: null,
   lastMessage: null,
   errors: []
@@ -145,34 +148,38 @@ function signedHeaders(pathToSign) {
 // GET ACTIVE XRP MARKET
 
 async function getActiveMarket() {
-  const requestPath =
-    "/trade-api/v2/markets?series_ticker=KXXRP15M&status=open";
-
   const response = await fetch(
-    REST_BASE + requestPath,
-    {
-      headers: signedHeaders("/trade-api/v2/markets")
-    }
+    REST_BASE + "/markets?series_ticker=KXXRP15M&status=open&limit=100",
+    { headers: { "Accept": "application/json" } }
   );
 
   if (!response.ok) {
-    throw new Error(
-      "Kalshi market REST HTTP " + response.status
-    );
+    throw new Error("Kalshi public market REST HTTP " + response.status);
   }
 
   const body = await response.json();
+  const markets = Array.isArray(body.markets) ? body.markets : [];
+  const now = Date.now();
 
-  const markets = body.markets || [];
+  const live = markets.filter(m => {
+    const open = m.open_time ? Date.parse(m.open_time) : NaN;
+    const close = m.close_time ? Date.parse(m.close_time) : NaN;
+    return (!Number.isFinite(open) || open <= now) &&
+      (!Number.isFinite(close) || close > now);
+  });
+
+  const candidates = live.length ? live : markets;
+  candidates.sort((a, b) =>
+    (Date.parse(b.open_time || b.created_time || 0) || 0) -
+    (Date.parse(a.open_time || a.created_time || 0) || 0)
+  );
 
   const market =
-    markets.find(item => item.status === "active") ||
-    markets[0];
+    candidates.find(m => m.status === "active") ||
+    candidates.find(m => m.status === "open") ||
+    candidates[0];
 
-  if (!market) {
-    throw new Error("No open KXXRP15M market found");
-  }
-
+  if (!market) throw new Error("No current open KXXRP15M market returned by Kalshi");
   return market;
 }
 
@@ -307,13 +314,7 @@ function updateOrderbookQuotes() {
 // CHECK FOR NEW XRP MARKET
 
 async function refreshActiveMarket() {
-  if (
-    refreshingMarket ||
-    !ws ||
-    ws.readyState !== WebSocket.OPEN ||
-    !tickerSid ||
-    !orderbookSid
-  ) {
+  if (refreshingMarket) {
     return;
   }
 
@@ -327,12 +328,10 @@ async function refreshActiveMarket() {
 
     if (oldTicker === newTicker) {
       latest.marketStatus = market.status;
-
-      latest.strike =
-        market.floor_strike ??
-        market.strike ??
-        latest.strike;
-
+      latest.strike = market.floor_strike ?? null;
+      latest.strikeType = market.strike_type ?? null;
+      latest.strikeUpdatedAt = Date.now();
+      latest.marketCloseTime = market.close_time ?? null;
       broadcast();
       return;
     }
@@ -346,12 +345,10 @@ async function refreshActiveMarket() {
 
     latest.marketTicker = newTicker;
     latest.marketStatus = market.status;
-
-    latest.strike =
-      market.floor_strike ??
-      market.strike ??
-      null;
-
+    latest.strike = market.floor_strike ?? null;
+    latest.strikeType = market.strike_type ?? null;
+    latest.strikeUpdatedAt = Date.now();
+    latest.marketCloseTime = market.close_time ?? null;
     clearOrderbook();
 
     lastOrderbookSeq = null;
@@ -359,45 +356,32 @@ async function refreshActiveMarket() {
 
     // ADD NEW TICKER MARKET
 
-    ws.send(JSON.stringify({
-      id: subId++,
-      cmd: "update_subscription",
-      params: {
-        sids: [tickerSid],
-        market_tickers: [newTicker],
-        action: "add_markets"
-      }
-    }));
-
-    // ADD NEW ORDERBOOK MARKET
-
-    ws.send(JSON.stringify({
-      id: subId++,
-      cmd: "update_subscription",
-      params: {
-        sids: [orderbookSid],
-        market_tickers: [newTicker],
-        action: "add_markets"
-      }
-    }));
-
-    // REQUEST NEW SNAPSHOT
-
-    requestOrderbookSnapshot();
-
-    // REMOVE OLD MARKET
-
-    if (oldTicker) {
+    // The public strike feed remains available when WS is offline.
+    if (ws && ws.readyState === WebSocket.OPEN && tickerSid && orderbookSid) {
       for (const sid of [tickerSid, orderbookSid]) {
         ws.send(JSON.stringify({
           id: subId++,
           cmd: "update_subscription",
           params: {
             sids: [sid],
-            market_tickers: [oldTicker],
-            action: "delete_markets"
+            market_tickers: [newTicker],
+            action: "add_markets"
           }
         }));
+      }
+      requestOrderbookSnapshot();
+      if (oldTicker) {
+        for (const sid of [tickerSid, orderbookSid]) {
+          ws.send(JSON.stringify({
+            id: subId++,
+            cmd: "update_subscription",
+            params: {
+              sids: [sid],
+              market_tickers: [oldTicker],
+              action: "delete_markets"
+            }
+          }));
+        }
       }
     }
 
@@ -454,11 +438,10 @@ function connect() {
         latest.marketTicker = market.ticker;
         latest.marketStatus = market.status;
 
-        latest.strike =
-          market.floor_strike ??
-          market.strike ??
-          null;
-
+        latest.strike = market.floor_strike ?? null;
+        latest.strikeType = market.strike_type ?? null;
+        latest.strikeUpdatedAt = Date.now();
+        latest.marketCloseTime = market.close_time ?? null;
         broadcast();
 
         // SUBSCRIBE TO XRP CF BENCHMARKS
@@ -822,10 +805,9 @@ wss.on("connection", client => {
 
 // CHECK FOR MARKET ROLLOVER
 
-setInterval(
-  refreshActiveMarket,
-  10000
-);
+// Poll the official strike independently of the authenticated WS connection.
+refreshActiveMarket();
+setInterval(refreshActiveMarket, 2000);
 
 
 // START KALSHI CONNECTION
