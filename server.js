@@ -223,16 +223,25 @@ function updateOrderbookQuotes() {
     ? Math.max(...noPrices)
     : null;
 
+  // Always retain the calculated prices.
+  // A crossed-book warning should not erase them.
+
+  latest.yesBid = bestYes;
+  latest.noBid = bestNo;
+
+  latest.yesAsk =
+    bestNo === null ? null : 1 - bestNo;
+
+  latest.noAsk =
+    bestYes === null ? null : 1 - bestYes;
+
+  // Check whether the complementary bids cross.
+
   if (
     bestYes !== null &&
     bestNo !== null &&
     bestYes + bestNo > 1.001
   ) {
-    latest.yesBid = null;
-    latest.yesAsk = null;
-    latest.noBid = null;
-    latest.noAsk = null;
-
     if (
       !latest.errors.includes(
         "Order book crossed or out of sync"
@@ -241,21 +250,25 @@ function updateOrderbookQuotes() {
       latest.errors.push(
         "Order book crossed or out of sync"
       );
+
+      latest.errors =
+        latest.errors.slice(0, 4);
     }
+
+    console.log(
+      "ORDERBOOK CROSS WARNING:",
+      "YES:",
+      bestYes,
+      "NO:",
+      bestNo,
+      "TOTAL:",
+      bestYes + bestNo
+    );
 
   } else {
     latest.errors = latest.errors.filter(
       e => e !== "Order book crossed or out of sync"
     );
-
-    latest.yesBid = bestYes;
-    latest.noBid = bestNo;
-
-    latest.yesAsk =
-      bestNo === null ? null : 1 - bestNo;
-
-    latest.noAsk =
-      bestYes === null ? null : 1 - bestYes;
   }
 }
 
@@ -469,8 +482,6 @@ function connect() {
         const m = JSON.parse(raw.toString());
 
         const d = m.msg || m.data || m;
-
-        const channel = m.channel || "";
 
         console.log(
           "KALSHI RAW MESSAGE:",
