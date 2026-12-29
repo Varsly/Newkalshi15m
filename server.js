@@ -59,7 +59,7 @@ async function getActiveMarket() {
   broadcast(); return m;
 }
 function connect() {
-  if(!KEY_ID||!KEY_PATH){setError("Configure Kalshi API credentials in .env to connect authenticated CF index feed.");return;}
+  if (!KEY_ID || (!KEY_PATH && !process.env.KALSHI_PRIVATE_KEY)) {setError("Configure Kalshi API credentials in .env to connect authenticated CF index feed.");return;}
   try {
     const wsPath="/trade-api/ws/v2";
     const headers=signedHeaders(wsPath);
