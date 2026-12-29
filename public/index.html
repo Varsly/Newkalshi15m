@@ -79,6 +79,25 @@ h1 {
   gap: 12px;
 }
 
+.direction-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.direction-tile {
+  background: #0b1321;
+  border: 1px solid #26344b;
+  border-radius: 11px;
+  padding: 15px;
+}
+.direction-value {
+  font-size: 25px;
+  font-weight: bold;
+  margin-top: 9px;
+}
+.muted { color: #899bb8; }
+
+
 .value {
   font-size: 22px;
   font-weight: bold;
@@ -152,6 +171,25 @@ h1 {
   <div class="label">Live XRP Benchmark Price</div>
   <div class="price" id="price">$---.------</div>
   <div class="subtitle" id="priceTime">Waiting for price feed...</div>
+</div>
+
+<div class="card">
+  <div class="label">Short-Term XRP Direction</div>
+  <div class="direction-grid" style="margin-top:14px">
+    <div class="direction-tile">
+      <div class="label">1-Minute Direction</div>
+      <div class="direction-value muted" id="oneMinDirection">WARMING UP</div>
+      <div class="subtitle" id="oneMinChange">Need 1 minute of live data</div>
+    </div>
+    <div class="direction-tile">
+      <div class="label">5-Minute Direction</div>
+      <div class="direction-value muted" id="fiveMinDirection">WARMING UP</div>
+      <div class="subtitle" id="fiveMinChange">Need 5 minutes of live data</div>
+    </div>
+  </div>
+  <div class="subtitle" id="trendContext" style="margin-top:12px">
+    Direction is based on benchmark price change, not a guaranteed market outcome.
+  </div>
 </div>
 
 <div class="grid">
@@ -247,6 +285,7 @@ async function update() {
     if (!response.ok) throw new Error("Server HTTP " + response.status);
 
     const data = await response.json();
+    latestFeedData = data;
 
     $("connection").textContent =
       data.connected ? "Connected" : "Disconnected";
@@ -306,6 +345,47 @@ async function update() {
 const history = [];
 let lastPrediction = null;
 let lastMarketTicker = "";
+let latestFeedData = null;
+
+function renderHorizonDirection(seconds, directionId, changeId) {
+  const directionEl = $(directionId);
+  const changeEl = $(changeId);
+  if (!history.length) return;
+  const latestPoint = history[history.length - 1];
+  const cutoff = latestPoint.time - seconds * 1000;
+  let baseline = null;
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].time <= cutoff) {
+      baseline = history[i];
+      break;
+    }
+  }
+  if (!baseline) {
+    directionEl.textContent = "WARMING UP";
+    directionEl.className = "direction-value muted";
+    changeEl.textContent = "Need " + (seconds / 60) + " minute(s) of live data";
+    return null;
+  }
+  const pct = (latestPoint.price / baseline.price - 1) * 100;
+  const label = pct > 0.00005 ? "UP" : pct < -0.00005 ? "DOWN" : "FLAT";
+  directionEl.textContent = label;
+  directionEl.className = "direction-value " + (label === "UP" ? "green" : label === "DOWN" ? "red" : "yellow");
+  changeEl.textContent = (pct > 0 ? "+" : "") + pct.toFixed(4) + "% over " + (seconds / 60) + "m";
+  return { label, pct };
+}
+
+function updateHorizonCards() {
+  const one = renderHorizonDirection(60, "oneMinDirection", "oneMinChange");
+  const five = renderHorizonDirection(300, "fiveMinDirection", "fiveMinChange");
+  if (one && five) {
+    const aligned = one.label === five.label && one.label !== "FLAT";
+    $("trendContext").textContent = aligned
+      ? "1m and 5m momentum are aligned " + one.label.toLowerCase() + ". This is context, not a trade signal."
+      : "1m and 5m momentum are mixed or flat. Treat short-term direction cautiously.";
+  } else {
+    $("trendContext").textContent = "Collecting timestamped benchmark history for reliable 1m / 5m comparisons.";
+  }
+}
 
 function getExpiry(ticker) {
   const m = ticker && ticker.match(/-(\d{2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2})(\d{2})(\d{2})-/);
@@ -363,12 +443,14 @@ function normalCDF(z) {
 }
 
 function analyzeMarket() {
-  const price = Number($("price").textContent.replace("$", ""));
-  const strike = Number($("strike").textContent.replace("$", ""));
-  const ticker = $("ticker").textContent;
+  const feed = latestFeedData;
+  const price = Number(feed && feed.cfPrice);
+  const strike = Number(feed && feed.strike);
+  const ticker = feed && feed.marketTicker;
+  const sourceTime = Number(feed && feed.cfTimestamp);
 
   if (!Number.isFinite(price) || !Number.isFinite(strike) ||
-      price <= 0 || strike <= 0 || ticker === "Waiting...") {
+      price <= 0 || strike <= 0 || !ticker || !Number.isFinite(sourceTime)) {
     $("prediction").textContent = "WAITING FOR DATA";
     return;
   }
@@ -381,12 +463,15 @@ function analyzeMarket() {
     lastPrediction = null;
   }
 
-  history.push({ price, time: now });
-
-  while (history.length > 1200) history.shift();
+  const lastPoint = history[history.length - 1];
+  if (!lastPoint || sourceTime > lastPoint.time) {
+    history.push({ price, time: sourceTime });
+  }
+  while (history.length && sourceTime - history[0].time > 600000) history.shift();
+  updateHorizonCards();
 
   const getChange = seconds => {
-  const target = now - seconds * 1000;
+  const target = sourceTime - seconds * 1000;
   let old = null;
 
   for (let i = history.length - 1; i >= 0; i--) {
@@ -403,6 +488,7 @@ function analyzeMarket() {
   const m15 = getChange(15);
   const m60 = getChange(60);
   const m180 = getChange(180);
+  const m300 = getChange(300);
 
   const returns = [];
 
