@@ -448,11 +448,7 @@ function analyzeMarket() {
   $("yesScore").textContent = yes + "%";
   $("noScore").textContent = no + "%";
 
-  $("direction").textContent =
-  "5s: " + (m5 === null ? "--" : m5.toFixed(4)) +
-  "% | 15s: " + (m15 === null ? "--" : m15.toFixed(4)) +
-  "% | 60s: " + m60.toFixed(4) +
-  "% | 3m: " + (m180 === null ? "--" : m180.toFixed(4)) + "%";
+    $("direction").textContent =
     "5s: " + (m5 === null ? "--" : m5.toFixed(4)) +
     "% | 15s: " + (m15 === null ? "--" : m15.toFixed(4)) +
     "% | 60s: " + m60.toFixed(4) +
@@ -462,7 +458,6 @@ function analyzeMarket() {
     "Volatility: " + (sigma * 100).toFixed(5) +
     "% per second | Time left: " +
     (remaining === null ? "unknown" : Math.ceil(remaining) + " sec");
-
   if (yes >= 65) {
     $("prediction").textContent = "YES FAVORED";
     $("prediction").className = "value green";
