@@ -88,68 +88,95 @@ async function getActiveMarket() {
   broadcast(); return m;
 }
 async function refreshActiveMarket() {
-    if (refreshingMarket) return;
-  refreshingMarket = true;
+  if (refreshingMarket) return;
+
+  if (
     !ws ||
     ws.readyState !== WebSocket.OPEN ||
     !tickerSid ||
     !orderbookSid
   ) return;
 
-  const oldTicker = latest.marketTicker;
-  const m = await getActiveMarket();
-  const newTicker = m.ticker;
+  refreshingMarket = true;
 
-  if (!oldTicker || oldTicker === newTicker) return;
+  try {
+    const oldTicker = latest.marketTicker;
+    const savedQuotes = {
+  yesBid: latest.yesBid,
+  yesAsk: latest.yesAsk,
+  noBid: latest.noBid,
+  noAsk: latest.noAsk
+};
+    const m = await getActiveMarket();
+    const newTicker = m.ticker;
 
-  console.log("MARKET ROLLOVER:", oldTicker, "->", newTicker);
+    if (!oldTicker || oldTicker === newTicker) return;
 
-  // Clear the previous market's data
-  orderBook.yes = {};
-  orderBook.no = {};
+    console.log("MARKET ROLLOVER:", oldTicker, "->", newTicker);
 
-  latest.yesBid = null;
-  latest.yesAsk = null;
-  latest.noBid = null;
-  latest.noAsk = null;
+    orderBook.yes = {};
+    orderBook.no = {};
 
-  // Add the new market to the ticker subscription
-  ws.send(JSON.stringify({
-    id: subId++,
-    cmd: "update_subscription",
-    params: {
-      sids: [tickerSid],
-      market_tickers: [newTicker],
-      action: "add_markets",
-      send_initial_snapshot: true
-    }
-  }));
+    latest.yesBid = null;
+    latest.yesAsk = null;
+    latest.noBid = null;
+    latest.noAsk = null;
 
-  // Add the new market to the order book subscription
-  ws.send(JSON.stringify({
-    id: subId++,
-    cmd: "update_subscription",
-    params: {
-      sids: [orderbookSid],
-      market_tickers: [newTicker],
-      action: "add_markets"
-    }
-  }));
-
-  // Remove the old market
-  for (const sid of [tickerSid, orderbookSid]) {
+    // Add new ticker subscription
     ws.send(JSON.stringify({
       id: subId++,
       cmd: "update_subscription",
       params: {
-        sids: [sid],
-        market_tickers: [oldTicker],
-        action: "delete_markets"
+        sids: [tickerSid],
+        market_tickers: [newTicker],
+        action: "add_markets",
+        send_initial_snapshot: true
       }
     }));
-  }
 
-  broadcast();
+    // Add new order book market
+    ws.send(JSON.stringify({
+      id: subId++,
+      cmd: "update_subscription",
+      params: {
+        sids: [orderbookSid],
+        market_tickers: [newTicker],
+        action: "add_markets"
+      }
+    }));
+
+    // Request fresh order book snapshot
+    ws.send(JSON.stringify({
+      id: subId++,
+      cmd: "update_subscription",
+      params: {
+        sids: [orderbookSid],
+        market_tickers: [newTicker],
+        action: "get_snapshot"
+      }
+    }));
+
+    // Remove old market subscriptions
+    for (const sid of [tickerSid, orderbookSid]) {
+      ws.send(JSON.stringify({
+        id: subId++,
+        cmd: "update_subscription",
+        params: {
+          sids: [sid],
+          market_tickers: [oldTicker],
+          action: "delete_markets"
+        }
+      }));
+    }
+
+    broadcast();
+
+  } catch (e) {
+    setError("Market refresh error: " + e.message);
+  } finally {
+    refreshingMarket = false;
+  }
+}
 }
 function connect() {
   if (!KEY_ID || (!KEY_PATH && !process.env.KALSHI_PRIVATE_KEY)) {setError("Configure Kalshi API credentials in .env to connect authenticated CF index feed.");return;}
