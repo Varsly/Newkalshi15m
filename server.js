@@ -122,6 +122,17 @@ ws.on("message", (raw) => {
 
   try {
     const m = JSON.parse(raw.toString());
+    if (m.type === "subscribed" && m.msg) {
+  if (m.msg.channel === "orderbook_delta") {
+    orderbookSid = m.msg.sid;
+    console.log("ORDERBOOK SID:", orderbookSid);
+  }
+
+  if (m.msg.channel === "ticker") {
+    tickerSid = m.msg.sid;
+    console.log("TICKER SID:", tickerSid);
+  }
+    }
     console.log("KALSHI RAW MESSAGE:", raw.toString());
     if (m.type === "orderbook_snapshot") {
   console.log("SNAPSHOT DATA:", JSON.stringify(m.msg));
