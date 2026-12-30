@@ -1196,12 +1196,16 @@ async function updateQuickPanel() {
       " · Settled: " + groqStats.resolved + " · Pending: " + groqStats.pending +
       " · Calls today: " + groqStats.callsToday + "/" + groqStats.dailyCallCap;
     const sm = shadow.latest;
+    const shadowSide = sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL";
+    const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
+      ? (shadowSide === "NO" ? 100 - Number(sm.yesProbability) : Number(sm.yesProbability))
+      : null;
     $("shadowModelDirection").textContent = sm
-      ? sm.direction + " · YES score " + Number(sm.yesProbability).toFixed(1) + "%"
+      ? shadowSide + (shadowPercent === null || shadowSide === "NEUTRAL" ? "" : " · " + shadowPercent.toFixed(1) + "%")
       : "Collecting clean history…";
-    $("shadowModelDirection").className = "value " + (sm && sm.direction !== "NEUTRAL" ? "green" : "yellow");
+    $("shadowModelDirection").className = "value " + (shadowSide === "YES" ? "green" : shadowSide === "NO" ? "red" : "yellow");
     $("shadowModelForecast").textContent = sm
-      ? Object.entries(sm.components || {}).map(([name, value]) => name + " " + Number(value).toFixed(1) + "%").join(" · ") + " · " + (sm.features?.bookTrusted ? "trusted book" : "book unavailable")
+      ? "Single shadow-ensemble direction · " + (sm.features?.bookTrusted ? "trusted book" : "book unavailable")
       : "Momentum · mean reversion · order flow · market-implied benchmark";
     $("shadowModelScore").textContent = "Logged: " + shadow.total + " · Settled: " + shadow.resolved +
       " · Brier: " + (shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(4)) +
