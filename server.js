@@ -220,7 +220,6 @@ function evaluatePaperEntry() {
 }
 async function settlePaperTrades() {
   const pending = paperJournal.trades.filter(t => t.status === "pending");
-  const unresolvedPredictions = predictionJournal.predictions.filter(p => !p.result && p.ticker);
   for (const trade of pending) {
     try {
       const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(trade.ticker));
@@ -229,13 +228,6 @@ async function settlePaperTrades() {
       const market = body.market || body;
       const result = String(market.result || "").toLowerCase();
       if (market.status !== "settled" || (result !== "yes" && result !== "no")) continue;
-      for (const prediction of unresolvedPredictions) {
-        if (prediction.ticker === trade.ticker || prediction.ticker === market.ticker) {
-          prediction.result = result;
-          prediction.resolvedAt = new Date().toISOString();
-        }
-      }
-      savePredictionJournal();
       const won = trade.side === result;
       trade.result = result;
       trade.status = "settled";
@@ -243,9 +235,26 @@ async function settlePaperTrades() {
       trade.pnl = Number((won ? 1 - trade.entryPrice : -trade.entryPrice).toFixed(4));
       console.log("PAPER SETTLED:", trade.ticker, trade.side, result, trade.pnl);
       savePaperJournal();
-    } catch (error) {
-      console.error("Paper settlement check failed:", error.message);
-    }
+    } catch (error) { console.error("Paper settlement check failed:", error.message); }
+  }
+  // Resolve forecasts even if the paper trader did not enter that contract.
+  const unresolved = [...new Set(predictionJournal.predictions.filter(p => !p.result).map(p => p.ticker))];
+  for (const ticker of unresolved) {
+    try {
+      const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(ticker));
+      if (!response.ok) continue;
+      const body = await response.json(), market = body.market || body;
+      const result = String(market.result || "").toLowerCase();
+      if (market.status === "settled" && (result === "yes" || result === "no")) {
+        for (const prediction of predictionJournal.predictions) {
+          if (prediction.ticker === ticker && !prediction.result) {
+            prediction.result = result;
+            prediction.resolvedAt = new Date().toISOString();
+          }
+        }
+        savePredictionJournal();
+      }
+    } catch (error) { console.error("Prediction settlement check failed:", ticker, error.message); }
   }
 }
 
