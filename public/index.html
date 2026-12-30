@@ -657,6 +657,8 @@ function updateTrendIndicator() {
     $("trendDirectionNow").className = "value " + color;
     $("trendStrengthNow").textContent = strength;
     $("trendEvidenceNow").textContent = evidence;
+    // Keep the compact top-card display synchronized with the live trend result.
+    syncTopTickTrend();
   };
   if (!feed || !Number.isFinite(fresh) || now - fresh > 15000 || points.length < 30 || points[0].time > now - 240000) {
     show("WARMING UP · UNKNOWN", "Trend strength: not enough fresh history", "Requires fresh benchmark ticks and about 4 minutes of data; avoids labeling a few noisy ticks as a trend.", "yellow");
