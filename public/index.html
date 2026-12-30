@@ -561,24 +561,33 @@ function drawLivePriceChart() {
   ctx.fillText("$" + min.toFixed(6), pad.left, height - 4 * ratio);
 }
 
-function acceptLiveChartSnapshot(data) {
-  if (!data) return;
+let chartSnapshotsAccepted = 0;
+let chartLastSource = "none";
+function acceptLiveChartSnapshot(data, source = "feed") {
+  if (!data || typeof data !== "object") return;
   const strike = Number(data.strike);
   liveChartStrike = Number.isFinite(strike) && strike > 0 ? strike : null;
-  $("chartStrikeLabel").textContent = liveChartStrike === null ? "Strike: waiting" : "Strike: $" + liveChartStrike.toFixed(6);
-  const price = Number(data.cfPrice), time = Number(data.cfTimestamp);
+  const strikeLabel = $("chartStrikeLabel");
+  if (strikeLabel) strikeLabel.textContent = liveChartStrike === null ? "Strike: waiting" : "Strike: $" + liveChartStrike.toFixed(6);
+
+  // Accept the canonical server fields and safe common aliases. Normalize
+  // ISO timestamps to milliseconds; never append malformed samples.
+  const price = Number(data.cfPrice ?? data.price ?? data.value_usd);
+  const rawTime = data.cfTimestamp ?? data.timestamp ?? data.source_ts_ms;
+  let time = typeof rawTime === "string" && !/^\d+(\.\d+)?$/.test(rawTime)
+    ? Date.parse(rawTime) : Number(rawTime);
+  if (Number.isFinite(time) && time > 0 && time < 1e11) time *= 1000;
   if (Number.isFinite(price) && price > 0 && Number.isFinite(time) && time > 0) {
+    chartSnapshotsAccepted++;
+    chartLastSource = source;
     if (time > lastChartTimestamp) {
       liveChartPoints.push({ time, price });
       lastChartTimestamp = time;
     } else if (time === lastChartTimestamp && liveChartPoints.length) {
-      // Some feed updates can share a millisecond timestamp; refresh the
-      // latest plotted value rather than silently ignoring the new price.
       liveChartPoints[liveChartPoints.length - 1].price = price;
     }
     while (liveChartPoints.length && time - liveChartPoints[0].time > 60000) liveChartPoints.shift();
   }
-  // Drive trend analytics from each live server tick, not slower REST polling.
   if (Number.isFinite(price) && price > 0) {
     latestFeedData = data;
     const sampleTime = Math.floor(Date.now() / 1000) * 1000;
@@ -589,9 +598,6 @@ function acceptLiveChartSnapshot(data) {
       while (history.length && sampleTime - history[0].time > 600000) history.shift();
     }
   }
-  // The compact quick-view hides the detailed analytics card, so its normal
-  // update loop never runs. Refresh the visible tick-trend card directly from
-  // each live benchmark snapshot instead of depending on hidden-panel polling.
   if (typeof updateTrendIndicator === "function") updateTrendIndicator();
   updateLiveChartFreshness();
   drawLivePriceChart();
@@ -600,7 +606,7 @@ function acceptLiveChartSnapshot(data) {
 function updateLiveChartFreshness() {
   const age = lastChartTimestamp ? Math.max(0, Date.now() - lastChartTimestamp) : Infinity;
   const live = age < 3000;
-  $("chartFeedStatus").textContent = live ? "LIVE · benchmark ticks" : "STALE · last tick " + (Number.isFinite(age) ? Math.round(age / 1000) + "s ago" : "not received");
+  $("chartFeedStatus").textContent = (live ? "LIVE" : "STALE") + " · " + chartSnapshotsAccepted + " snapshots · " + chartLastSource + " · " + (Number.isFinite(age) ? Math.round(age / 1000) + "s ago" : "not received");
   $("chartFeedStatus").style.color = live ? "#36e0a1" : "#ff6c79";
 }
 
@@ -609,7 +615,7 @@ function connectLiveChart() {
   try {
     liveChartSocket = new WebSocket(protocol + "//" + location.host + "/live");
     liveChartSocket.onmessage = event => {
-      try { const message = JSON.parse(event.data); if (message.type === "snapshot") acceptLiveChartSnapshot(message.data); } catch (_) {}
+      try { const message = JSON.parse(event.data); if (message.type === "snapshot") acceptLiveChartSnapshot(message.data, "websocket"); } catch (_) {}
     };
     liveChartSocket.onopen = () => { $("chartFeedStatus").textContent = "Connected · awaiting ticks"; };
     liveChartSocket.onclose = () => {
