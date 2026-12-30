@@ -63,7 +63,27 @@ const paperStatus = {
 
 // PAPER-TRADING JOURNAL (simulation only; never submits real orders)
 const PAPER_FILE = path.join(__dirname, "data", "paper-trades.json");
+const HISTORY_FILE = path.join(__dirname, "data", "xrp-history.json");
 const paperHistory = [];
+let lastHistorySaveAt = 0;
+try {
+  if (fs.existsSync(HISTORY_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(HISTORY_FILE, "utf8"));
+    if (Array.isArray(saved)) paperHistory.push(...saved.filter(p =>
+      Number.isFinite(Number(p.time)) && Number.isFinite(Number(p.price)) && Number(p.price) > 0
+    ).slice(-600));
+  }
+} catch (error) { console.error("XRP history load failed:", error.message); }
+function saveXrpHistory(force = false) {
+  if (!force && Date.now() - lastHistorySaveAt < 5000) return;
+  try {
+    fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true });
+    const temp = HISTORY_FILE + ".tmp";
+    fs.writeFileSync(temp, JSON.stringify(paperHistory.slice(-600)));
+    fs.renameSync(temp, HISTORY_FILE);
+    lastHistorySaveAt = Date.now();
+  } catch (error) { console.error("XRP history save failed:", error.message); }
+}
 const PREDICTION_FILE = path.join(__dirname, "data", "prediction-log.json");
 let predictionJournal = { predictions: [], updatedAt: null };
 try {
@@ -150,7 +170,8 @@ function evaluatePaperEntry() {
       !latest.marketTicker) return;
   const last = paperHistory[paperHistory.length - 1];
   if (!last || time > last.time) paperHistory.push({ time, price });
-  while (paperHistory.length && time - paperHistory[0].time > 420000) paperHistory.shift();
+  while (paperHistory.length && time - paperHistory[0].time > 600000) paperHistory.shift();
+  saveXrpHistory();
 
   const ticker = latest.marketTicker;
   const reason = (code, detail = "") => {
@@ -191,14 +212,21 @@ function evaluatePaperEntry() {
     reason("no-edge", "price/strike and 1m/5m momentum not aligned");
     return;
   }
-  // PAPER MODE ONLY: if the Kalshi order book is unavailable/crossed,
-  // use a clearly labeled synthetic 50-cent fill so the strategy can still
-  // generate and settle directional test trades. Never represents a live quote.
-  const bookTrusted = !orderbookNeedsSnapshot;
+  // Only simulate fills from a current, internally consistent Kalshi book.
+  // Never invent a 50-cent price: if book data is bad or unavailable, skip.
+  const bookTrusted = !orderbookNeedsSnapshot &&
+    !latest.errors.includes("Order book crossed or out of sync");
   const liveAsk = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
-  const fillSource = bookTrusted && Number.isFinite(liveAsk) && liveAsk > 0 && liveAsk <= 0.90
-    ? "kalshi-derived-ask" : "synthetic-midpoint-0.50";
-  const ask = fillSource === "kalshi-derived-ask" ? liveAsk : 0.50;
+  const liveBid = side === "yes" ? Number(latest.yesBid) : Number(latest.noBid);
+  if (!bookTrusted || !Number.isFinite(liveAsk) || !Number.isFinite(liveBid) ||
+      liveAsk <= 0.01 || liveAsk >= 0.99 || liveBid <= 0 ||
+      liveBid >= liveAsk || liveAsk - liveBid > 0.15) {
+    paperStatus.lastSignal = "Signal found · waiting for valid Kalshi quotes";
+    reason("untrusted-book", "no realistic paper fill; invalid, crossed, missing, or wide market quotes");
+    return;
+  }
+  const fillSource = "kalshi-derived-ask";
+  const ask = liveAsk;
   const trade = {
     id: ticker + ":" + Date.now(), ticker, side, contracts: 1,
     entryPrice: Number(ask.toFixed(4)), enteredAt: new Date().toISOString(),
