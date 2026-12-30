@@ -4,6 +4,7 @@ const WebSocket = require("ws");
 const fs = require("fs");
 const crypto = require("crypto");
 const path = require("path");
+const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 
 const app = express();
 
@@ -97,6 +98,46 @@ const paperStatus = {
 const PAPER_FILE = path.join(__dirname, "data", "paper-trades.json");
 const HISTORY_FILE = path.join(__dirname, "data", "xrp-history.json");
 const paperHistory = [];
+const SHADOW_FILE = path.join(__dirname, "data", "shadow-models.json");
+let shadowJournal = { predictions: [], updatedAt: null };
+try {
+  if (fs.existsSync(SHADOW_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(SHADOW_FILE, "utf8"));
+    if (saved && Array.isArray(saved.predictions)) shadowJournal = saved;
+  }
+} catch (error) { console.error("Shadow model journal load failed:", error.message); }
+function saveShadowJournal() {
+  try {
+    shadowJournal.updatedAt = new Date().toISOString();
+    shadowJournal.predictions = shadowJournal.predictions.slice(-5000);
+    fs.mkdirSync(path.dirname(SHADOW_FILE), { recursive: true });
+    const temp = SHADOW_FILE + ".tmp";
+    fs.writeFileSync(temp, JSON.stringify(shadowJournal, null, 2));
+    fs.renameSync(temp, SHADOW_FILE);
+  } catch (error) { console.error("Shadow model journal save failed:", error.message); }
+}
+function evaluateShadowModels() {
+  const ticker = latest.marketTicker;
+  if (!ticker || !Number.isFinite(Number(latest.cfPrice)) || !Number.isFinite(Number(latest.strike))) return;
+  const sampledAt = Number(latest.cfTimestamp);
+  if (!Number.isFinite(sampledAt)) return;
+  const bucket = Math.floor(sampledAt / 30000);
+  if (shadowJournal.predictions.some(p => p.ticker === ticker && p.bucket === bucket)) return;
+  const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
+  const forecast = buildShadowForecast({
+    history: paperHistory, price: Number(latest.cfPrice), strike: Number(latest.strike), timestamp: sampledAt,
+    orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted
+  });
+  if (!forecast) return;
+  shadowJournal.predictions.push({ ticker, bucket, sampledAt: new Date(sampledAt).toISOString(),
+    price: Number(latest.cfPrice), strike: Number(latest.strike), result: null, ...forecast });
+  saveShadowJournal();
+}
+function shadowModelStats() {
+  return { ...scoreShadowForecasts(shadowJournal.predictions), modelVersion: "shadow-ensemble-v1",
+    latest: shadowJournal.predictions[shadowJournal.predictions.length - 1] || null,
+    note: "Research-only, untrained and uncalibrated model comparisons. No entries are generated from these forecasts." };
+}
 let lastHistorySaveAt = 0;
 try {
   if (fs.existsSync(HISTORY_FILE)) {
@@ -433,7 +474,7 @@ async function settlePaperTrades() {
       }
     } catch(error) { console.error("Groq forecast settlement check failed:",ticker,error.message); }
   }
-  // Resolve forecasts even if the paper trader did not enter that contract.
+  // Resolve research-only shadow model forecasts against official Kalshi settlement.\n  const shadowUnresolved = [...new Set(shadowJournal.predictions.filter(p => !p.result).map(p => p.ticker))];\n  for (const ticker of shadowUnresolved) {\n    try {\n      const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(ticker));\n      if (!response.ok) continue;\n      const body = await response.json(), market = body.market || body;\n      const result = String(market.result || "").toLowerCase();\n      if (["finalized", "settled"].includes(String(market.status || "").toLowerCase()) && (result === "yes" || result === "no")) {\n        for (const prediction of shadowJournal.predictions) {\n          if (prediction.ticker === ticker && !prediction.result) { prediction.result = result; prediction.resolvedAt = new Date().toISOString(); }\n        }\n        saveShadowJournal();\n      }\n    } catch (error) { console.error("Shadow model settlement check failed:", ticker, error.message); }\n  }\n  // Resolve forecasts even if the paper trader did not enter that contract.
   const unresolved = [...new Set(predictionJournal.predictions.filter(p => !p.result).map(p => p.ticker))];
   for (const ticker of unresolved) {
     try {
@@ -953,6 +994,7 @@ function connect() {
             latest.cfPrice = Number(value);
             latest.cfTimestamp = sourceTimestamp;
             evaluatePaperEntry();
+          evaluateShadowModels();
           }
         }
 
@@ -1315,7 +1357,7 @@ app.get("/api/paper-trades", (req, res) => {
   res.json({ trades: paperJournal.trades.slice(-100).reverse(), updatedAt: paperJournal.updatedAt });
 });
 
-// Prediction snapshots are logged by the browser, then scored against Kalshi settlement.
+// Research-only model lab: shadow forecasts are never connected to paper entry decisions.\napp.get("/api/shadow-models", (req, res) => {\n  res.set("Cache-Control", "no-store");\n  res.json(shadowModelStats());\n});\n\n// Prediction snapshots are logged by the browser, then scored against Kalshi settlement.
 app.post("/api/predictions", express.json({ limit: "32kb" }), (req, res) => {
   const p = req.body || {};
   const probability = Number(p.yesProbability);
