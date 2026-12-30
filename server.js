@@ -683,14 +683,27 @@ function connect() {
               data.price ??
               data.cfbenchmarks_value;
 
-            const sourceTimestamp = Number(
+            const rawTimestamp =
               data.source_ts_ms ??
               cf.time ??
               data.ts_ms ??
               data.timestamp ??
               data.received_at ??
-              Date.now()
-            );
+              Date.now();
+
+            // Normalize feed timestamps to milliseconds. Some CF payload
+            // variants provide Unix seconds, others milliseconds or ISO text.
+            let sourceTimestamp = typeof rawTimestamp === "string" &&
+              !/^\\d+(\\.\\d+)?$/.test(rawTimestamp)
+              ? Date.parse(rawTimestamp)
+              : Number(rawTimestamp);
+            if (Number.isFinite(sourceTimestamp) && sourceTimestamp > 0 &&
+                sourceTimestamp < 1e12) {
+              sourceTimestamp *= 1000;
+            }
+            if (!Number.isFinite(sourceTimestamp) || sourceTimestamp <= 0) {
+              sourceTimestamp = Date.now();
+            }
 
             // The 5Hz and 1Hz streams can overlap. Never let an older
             // 1Hz tick overwrite a newer 5Hz price.
