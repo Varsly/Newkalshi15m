@@ -302,11 +302,13 @@ async function update() {
     const data = await response.json();
     latestFeedData = data;
 
-    $("connection").textContent =
-      data.connected ? "Connected" : "Disconnected";
-
-    $("dot").style.color =
-      data.connected ? "#36e0a1" : "#ff5252";
+    const tickAgeMs = data.cfTimestamp ? Date.now() - Number(data.cfTimestamp) : Infinity;
+    const benchmarkFresh = tickAgeMs >= -30000 && tickAgeMs <= 15000;
+    const connectedLabel = !data.connected ? "Disconnected · reconnecting" :
+      benchmarkFresh ? "Connected · XRP live" :
+      data.cfTimestamp ? "Connected · XRP feed stale" : "Connected · waiting for XRP feed";
+    $("connection").textContent = connectedLabel;
+    $("dot").style.color = !data.connected ? "#ff5252" : benchmarkFresh ? "#36e0a1" : "#ffc857";
 
     $("price").textContent = money(data.cfPrice, 6);
 
