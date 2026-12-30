@@ -1114,6 +1114,49 @@ function connect() {
 }
 
 
+
+// FREE-TIER GEMINI ANALYST (advisory only; never controls paper/live entries).
+let geminiAnalysis = { status: "Waiting for request", result: null, analyzedAt: null };
+let geminiLastCallAt = 0;
+app.get("/api/gemini-status", (req, res) => { res.set("Cache-Control", "no-store"); res.json(geminiAnalysis); });
+app.post("/api/gemini-analyze", async (req, res) => {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: "GEMINI_API_KEY missing in Render environment" });
+  if (Date.now() - geminiLastCallAt < 30000) return res.status(429).json({ error: "Please wait 30 seconds between analyst requests." });
+  const price = Number(latest.cfPrice), strike = Number(latest.strike);
+  if (!latest.cfTimestamp || Date.now() - Number(latest.cfTimestamp) > 15000 || !Number.isFinite(price) || !Number.isFinite(strike) || !latest.marketTicker)
+    return res.status(409).json({ error: "Live XRP/Kalshi data is stale or incomplete; analysis paused." });
+  geminiLastCallAt = Date.now();
+  geminiAnalysis.status = "Analyzing live snapshot…";
+  try {
+    const payload = {
+      ticker: latest.marketTicker, xrpPrice: price, strike, secondsToClose: latest.marketCloseTime ? Math.round((Date.parse(latest.marketCloseTime)-Date.now())/1000) : null,
+      yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk,
+      bookTrusted: !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync"),
+      recentTicks: paperHistory.slice(-60).map(p => ({ time: p.time, price: p.price })),
+      botSignal: paperStatus.lastSignal
+    };
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text:
+        "Act as an independent short-horizon XRP/Kalshi market analyst. Analyze only this supplied snapshot; do not claim external live data. Return concise JSON with direction (YES, NO, NEUTRAL), confidence (0-100, calibrated as subjective confidence not win probability), alignment (AGREES, DISAGREES, MIXED), rationale (max 240 chars), dataWarning (max 160 chars). Be skeptical, say NEUTRAL when evidence is weak or incomplete, and flag close-to-strike/choppy conditions. Advisory only; never recommend guaranteed profit or control trades. Snapshot: " + JSON.stringify(payload)
+      }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || "Gemini API request failed");
+    const textOut = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const parsed = JSON.parse(textOut || "{}");
+    const direction = ["YES","NO","NEUTRAL"].includes(String(parsed.direction).toUpperCase()) ? String(parsed.direction).toUpperCase() : "NEUTRAL";
+    const confidence = Math.max(0, Math.min(100, Number(parsed.confidence) || 0));
+    const clean = v => String(v || "").replace(/[<>]/g, "").slice(0, 260);
+    geminiAnalysis = { status: "Ready", result: { direction, confidence, alignment: clean(parsed.alignment).toUpperCase(), rationale: clean(parsed.rationale), dataWarning: clean(parsed.dataWarning) }, analyzedAt: new Date().toISOString(), ticker: latest.marketTicker };
+    res.json(geminiAnalysis);
+  } catch (error) {
+    geminiAnalysis.status = "Unavailable";
+    res.status(502).json({ error: "Gemini analysis failed: " + String(error.message).slice(0, 220) });
+  }
+});
+
 // DASHBOARD STATUS ENDPOINT
 
 app.get("/api/status", (req, res) => {
