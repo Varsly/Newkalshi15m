@@ -55,6 +55,12 @@ const latest = {
   errors: []
 };
 
+// Observable paper-trading loop status, exposed on dashboard/API.
+const paperStatus = {
+  enabled: true, entries: 0, lastEntryAt: null, lastSignal: "Waiting for live XRP ticks",
+  lastReasonAt: 0, lastReasonCode: null
+};
+
 // PAPER-TRADING JOURNAL (simulation only; never submits real orders)
 const PAPER_FILE = path.join(__dirname, "data", "paper-trades.json");
 const paperHistory = [];
@@ -109,41 +115,77 @@ function evaluatePaperEntry() {
   const price = Number(latest.cfPrice);
   const strike = Number(latest.strike);
   const time = Number(latest.cfTimestamp);
+  // Build benchmark history even when Kalshi's book is crossed or syncing.
   if (!Number.isFinite(price) || !Number.isFinite(strike) || !Number.isFinite(time) ||
-      !latest.marketTicker || orderbookNeedsSnapshot) return;
+      !latest.marketTicker) return;
   const last = paperHistory[paperHistory.length - 1];
   if (!last || time > last.time) paperHistory.push({ time, price });
   while (paperHistory.length && time - paperHistory[0].time > 420000) paperHistory.shift();
-  if (paperJournal.trades.some(t => t.ticker === latest.marketTicker)) return;
+
+  const ticker = latest.marketTicker;
+  const reason = (code, detail = "") => {
+    const now = Date.now();
+    if (!paperStatus.lastReasonAt || now - paperStatus.lastReasonAt > 30000 ||
+        paperStatus.lastReasonCode !== code) {
+      console.log("PAPER WAIT:", code, detail);
+      paperStatus.lastReasonAt = now;
+      paperStatus.lastReasonCode = code;
+    }
+  };
+  if (paperJournal.trades.some(t => t.ticker === ticker)) {
+    paperStatus.lastSignal = "Already traded this contract";
+    return;
+  }
   const baseline = seconds => {
     const point = [...paperHistory].reverse().find(p => p.time <= time - seconds * 1000);
     return point ? (price / point.price - 1) * 100 : null;
   };
-  const oneMin = baseline(60);
-  const fiveMin = baseline(300);
-  if (oneMin === null || fiveMin === null) return;
+  const oneMin = baseline(60), fiveMin = baseline(300);
+  if (oneMin === null || fiveMin === null) {
+    paperStatus.lastSignal = "Warming up 1m / 5m history";
+    reason("warming-history", "waiting for 5 minutes of timestamped XRP ticks");
+    return;
+  }
   const closeAt = latest.marketCloseTime ? Date.parse(latest.marketCloseTime) : NaN;
   const remaining = Number.isFinite(closeAt) ? (closeAt - Date.now()) / 1000 : NaN;
-  if (!Number.isFinite(remaining) || remaining < 90 || remaining > 840) return;
+  if (!Number.isFinite(remaining) || remaining < 90 || remaining > 840) {
+    paperStatus.lastSignal = "Outside entry window";
+    reason("time-window", "seconds left=" + Math.round(remaining));
+    return;
+  }
   let side = null;
   if (price > strike && oneMin > 0.005 && fiveMin > 0.01) side = "yes";
   if (price < strike && oneMin < -0.005 && fiveMin < -0.01) side = "no";
-  if (!side) return;
+  if (!side) {
+    paperStatus.lastSignal = "No momentum-confirmed edge";
+    reason("no-edge", "price/strike and 1m/5m momentum not aligned");
+    return;
+  }
+  if (orderbookNeedsSnapshot) {
+    paperStatus.lastSignal = "Signal " + side.toUpperCase() + " blocked: book syncing/crossed";
+    reason("book-untrusted", side + " signal blocked; awaiting clean book");
+    return;
+  }
   const ask = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
-  if (!Number.isFinite(ask) || ask <= 0 || ask > 0.90) return;
+  if (!Number.isFinite(ask) || ask <= 0 || ask > 0.90) {
+    paperStatus.lastSignal = "Signal " + side.toUpperCase() + " blocked: ask invalid/too expensive";
+    reason("bad-ask", side + " ask=" + ask);
+    return;
+  }
   const trade = {
-    id: latest.marketTicker + ":" + Date.now(), ticker: latest.marketTicker,
-    side, contracts: 1, entryPrice: Number(ask.toFixed(4)),
-    enteredAt: new Date().toISOString(), benchmarkAtEntry: price, strike,
-    oneMinChangePct: Number(oneMin.toFixed(5)),
-    fiveMinChangePct: Number(fiveMin.toFixed(5)),
+    id: ticker + ":" + Date.now(), ticker, side, contracts: 1,
+    entryPrice: Number(ask.toFixed(4)), enteredAt: new Date().toISOString(),
+    benchmarkAtEntry: price, strike,
+    oneMinChangePct: Number(oneMin.toFixed(5)), fiveMinChangePct: Number(fiveMin.toFixed(5)),
     secondsToCloseAtEntry: Math.round(remaining),
-    strategy: "momentum-confirmation-v1", status: "pending",
-    pnl: null, result: null
+    strategy: "momentum-confirmation-v1", status: "pending", pnl: null, result: null
   };
   paperJournal.trades.push(trade);
   paperJournal.trades = paperJournal.trades.slice(-5000);
   savePaperJournal();
+  paperStatus.entries++;
+  paperStatus.lastEntryAt = trade.enteredAt;
+  paperStatus.lastSignal = "PAPER " + side.toUpperCase() + " entered at " + ask.toFixed(3);
   console.log("PAPER ENTRY:", JSON.stringify(trade));
 }
 async function settlePaperTrades() {
@@ -864,6 +906,19 @@ app.get("/api/status", (req, res) => {
 });
 
 // Paper-trading performance and journal endpoints.
+app.get("/api/paper-status", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({
+    ...paperStatus,
+    tradesRecorded: paperJournal.trades.length,
+    pending: paperJournal.trades.filter(t => t.status === "pending").length,
+    settled: paperJournal.trades.filter(t => t.status === "settled").length,
+    historyPoints: paperHistory.length,
+    lastXrpTickAt: latest.cfTimestamp ? new Date(Number(latest.cfTimestamp)).toISOString() : null,
+    ticker: latest.marketTicker,
+    bookTrusted: !orderbookNeedsSnapshot
+  });
+});
 app.get("/api/paper-stats", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(paperStats());
