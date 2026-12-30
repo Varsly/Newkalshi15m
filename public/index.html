@@ -270,6 +270,24 @@ h1 {
 </div>
 
 <div class="card">
+  <div class="label">Volatility & Reversal Watch · Live</div>
+  <div class="value yellow" id="volatilityState">WARMING UP</div>
+  <div class="subtitle" id="volatilityMetric">Need a stable 1-minute return sample</div>
+  <div class="subtitle" id="reversalEvidence" style="margin-top:8px">Will flag unusually fast movement, momentum fade, and potential reversal risk. Not a forecast by itself.</div>
+</div>
+
+<div class="card">
+  <div class="label">Forecast Scorecard · Experimental</div>
+  <div class="paper-stats">
+    <div class="paper-stat"><div class="label">Logged snapshots</div><div class="value" id="forecastLogged">0</div></div>
+    <div class="paper-stat"><div class="label">Resolved</div><div class="value" id="forecastResolved">0</div></div>
+    <div class="paper-stat"><div class="label">Directional accuracy</div><div class="value" id="forecastAccuracy">--</div></div>
+  </div>
+  <div class="subtitle" id="forecastBrier" style="margin-top:10px">Brier score: awaiting settled outcomes</div>
+  <div class="subtitle" id="forecastNote" style="margin-top:8px">Predictions are logged periodically and scored against official Kalshi settlement. Accuracy needs a meaningful sample; this is not a calibrated probability or guaranteed edge.</div>
+</div>
+
+<div class="card">
   <div class="label">15-Minute Settlement Bias · Experimental</div>
 
   <div class="value" id="prediction">ANALYZING...</div>
@@ -526,6 +544,8 @@ setInterval(updateLiveChartFreshness, 1000);
 
 const history = [];
 let lastPrediction = null;
+let lastPredictionLogBucket = null;
+let lastHistoryBucket = null;
 let lastMarketTicker = "";
 let latestFeedData = null;
 
@@ -613,6 +633,41 @@ function updateTrendIndicator() {
   const alignment = up || down ? "Trend structure and 1m / 5m movement aligned" : "EMA structure and 1m / 5m movement mixed or flat";
   const strength = Math.min(100, Math.round(Math.abs(emaGap) * 150 + Math.abs(change1m) * 20 + Math.abs(change5m) * 8));
   show(label, "Trend strength: " + strength + "/100 · EMA9/21 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%", alignment + " · 1m " + (change1m >= 0 ? "+" : "") + change1m.toFixed(4) + "% · 5m " + (change5m >= 0 ? "+" : "") + change5m.toFixed(4) + "%", color);
+}
+
+function updateVolatilityWatch() {
+  const feed = latestFeedData, now = Date.now(), fresh = Number(feed && feed.cfTimestamp);
+  const points = history.filter(p => now - p.time <= 60000 && p.price > 0);
+  const show = (state, metric, evidence, color) => {
+    $("volatilityState").textContent = state;
+    $("volatilityState").className = "value " + color;
+    $("volatilityMetric").textContent = metric;
+    $("reversalEvidence").textContent = evidence;
+  };
+  if (!feed || !Number.isFinite(fresh) || now - fresh > 5000 || points.length < 20 || points[0].time > now - 45000) {
+    show("WAIT · INSUFFICIENT DATA", "Need fresh feed and at least ~45 seconds of sampled history", "Volatility and reversal flags disabled until sample is adequate.", "yellow");
+    return;
+  }
+  const returns = [];
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].time - points[i-1].time <= 2000) returns.push((points[i].price / points[i-1].price - 1) * 100);
+  }
+  if (returns.length < 15) { show("WAIT · GAPPY SAMPLE", "Not enough continuous 1-second observations", "Avoids treating missing feed intervals as low volatility.", "yellow"); return; }
+  const mean = returns.reduce((a,b) => a+b, 0) / returns.length;
+  const variance = returns.reduce((a,b) => a + Math.pow(b-mean,2),0) / Math.max(1,returns.length-1);
+  const sigmaPctPerSec = Math.sqrt(variance);
+  const totalMove = (points[points.length-1].price / points[0].price - 1) * 100;
+  const recent = returns.slice(-10), prior = returns.slice(-30,-10);
+  const recentMomentum = recent.reduce((a,b)=>a+b,0), priorMomentum = prior.reduce((a,b)=>a+b,0);
+  const faded = prior.length >= 10 && Math.abs(recentMomentum) < Math.abs(priorMomentum) * 0.45;
+  const reversed = prior.length >= 10 && Math.sign(priorMomentum) !== 0 && Math.sign(recentMomentum) !== Math.sign(priorMomentum);
+  const threshold = Math.max(0.002, sigmaPctPerSec * 2.5);
+  const highVol = sigmaPctPerSec > 0.012;
+  const fastMove = Math.abs(totalMove) > threshold * 10;
+  const state = reversed ? "REVERSAL RISK · MOMENTUM FLIPPED" : faded ? "MOMENTUM FADING" : highVol ? "HIGH SHORT-TERM VOLATILITY" : fastMove ? "FAST MOVE · WATCH FOR EXTENSION" : "NORMAL / QUIETER CONDITIONS";
+  const color = reversed || faded ? "yellow" : highVol || fastMove ? "red" : "green";
+  show(state, "1m realized tick volatility: " + (sigmaPctPerSec*100).toFixed(5) + "%/sec · 1m net move: " + (totalMove>=0?"+":"") + totalMove.toFixed(4) + "%",
+    "Recent 10s momentum " + (recentMomentum>=0?"+":"") + recentMomentum.toFixed(4) + "% vs prior 20s " + (priorMomentum>=0?"+":"") + priorMomentum.toFixed(4) + "% · reversal=" + reversed + " · fading=" + faded + ". Heuristic thresholds; validate against future outcomes.", color);
 }
 
 function updateCompositeEngine() {
@@ -764,13 +819,17 @@ function analyzeMarket() {
     lastPrediction = null;
   }
 
-  const lastPoint = history[history.length - 1];
-  if (!lastPoint || sourceTime > lastPoint.time) {
-    history.push({ price, time: sourceTime });
+  // Sample analytics history once per second, rather than allowing 5Hz ticks
+  // to overweight fast-feed bursts versus 1Hz periods or irregular gaps.
+  const bucket = Math.floor(sourceTime / 1000);
+  if (bucket !== lastHistoryBucket) {
+    history.push({ price, time: bucket * 1000 });
+    lastHistoryBucket = bucket;
   }
   while (history.length && sourceTime - history[0].time > 600000) history.shift();
   updateHorizonCards();
   updateTrendIndicator();
+  updateVolatilityWatch();
   updateCompositeEngine();
 
   const getChange = seconds => {
@@ -889,16 +948,30 @@ const projectedSigma = sigma * Math.sqrt(Math.max(horizon, 1));
     $("prediction").className = "value yellow";
   }
 
-  lastPrediction = {
-    time: now,
-    price,
-    strike,
-    yes,
-    no,
-    ticker
-  };
+  lastPrediction = { time: now, price, strike, yes, no, ticker };
+  const logBucket = Math.floor(now / 30000);
+  if (logBucket !== lastPredictionLogBucket) {
+    lastPredictionLogBucket = logBucket;
+    fetch("/api/predictions", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticker, sampledAt: new Date(now).toISOString(), price, strike, yesProbability: yes })
+    }).catch(() => {});
+  }
 }
 
+
+async function updateForecastStats() {
+  try {
+    const response = await fetch("/api/prediction-stats", { cache: "no-store" });
+    if (!response.ok) throw new Error("Forecast stats unavailable");
+    const stats = await response.json();
+    $("forecastLogged").textContent = stats.total;
+    $("forecastResolved").textContent = stats.resolved;
+    $("forecastAccuracy").textContent = stats.directionalAccuracy === null ? "--" : stats.directionalAccuracy.toFixed(1) + "%";
+    $("forecastBrier").textContent = "Brier score: " + (stats.brierScore === null ? "awaiting outcomes" : stats.brierScore.toFixed(4) + " (lower is better; 0 perfect, 0.25 baseline for 50/50)");
+    $("forecastNote").textContent = stats.note + " Results are subject to small-sample noise and free-tier journal loss.";
+  } catch (error) { $("forecastNote").textContent = "Scorecard: " + error.message; }
+}
 
 async function updatePaperStats() {
   try {
@@ -947,6 +1020,8 @@ update();
 setInterval(update, 1000);
 updatePaperStats();
 setInterval(updatePaperStats, 5000);
+updateForecastStats();
+setInterval(updateForecastStats, 10000);
 setInterval(analyzeMarket, 1000);
 
 
