@@ -1130,10 +1130,11 @@ function connect() {
 
 
 
-// GROQ INDEPENDENT SHADOW ANALYST: records forecasts only; never opens trades.
+// GROQ AUTONOMOUS HEAD OF PAPER TRADING (simulation only; never sends live orders).
 const GROQ_MODEL = "openai/gpt-oss-120b";
 const GROQ_INTERVAL_MS = 30000;
-const GROQ_MAX_CALLS_PER_UTC_DAY = 90; // conservative cap below published free-tier daily limits
+const GROQ_MAX_CALLS_PER_UTC_DAY = 90;
+const GROQ_MIN_CONFIDENCE = 68;
 const GROQ_FILE = path.join(__dirname, "data", "groq-forecasts.json");
 let groqJournal = { predictions: [], calls: [] };
 try {
@@ -1156,14 +1157,15 @@ let groqStatus = { status:"Waiting for GROQ_API_KEY", lastAttemptAt:null, lastSu
 let groqBusy = false, groqLastAttemptAt = 0, groqBackoffUntil = 0;
 function groqStats() {
   const resolved = groqJournal.predictions.filter(p => p.result === "yes" || p.result === "no");
-  const correct = resolved.filter(p => p.side === p.result).length;
+  const directional = resolved.filter(p => p.direction === "YES" || p.direction === "NO");
+  const correct = directional.filter(p => p.direction.toLowerCase() === p.result).length;
   const brier = resolved.length ? resolved.reduce((sum,p) => sum + Math.pow(Number(p.yesProbability)/100 - (p.result === "yes" ? 1 : 0),2),0)/resolved.length : null;
   return { model:GROQ_MODEL, total:groqJournal.predictions.length, resolved:resolved.length,
     pending:groqJournal.predictions.filter(p => !p.result).length, correct,
-    accuracy:resolved.length ? correct/resolved.length*100 : null, brierScore:brier,
+    accuracy:directional.length ? correct/directional.length*100 : null, directionalCount:directional.length, brierScore:brier,
     callsToday:groqJournal.calls.filter(x => x.day === new Date().toISOString().slice(0,10)).length,
-    dailyCallCap:GROQ_MAX_CALLS_PER_UTC_DAY,
-    note:"Independent shadow forecasts only; no trades. Results use official Kalshi settlement. Small samples are not evidence of a durable edge." };
+    dailyCallCap:GROQ_MAX_CALLS_PER_UTC_DAY, minConfidence:GROQ_MIN_CONFIDENCE,
+    note:"Groq autonomous paper trader; one simulated contract maximum per market. No live orders. Small samples are not evidence of a durable edge." };
 }
 app.get("/api/groq-status", (req,res) => {
   res.set("Cache-Control","no-store");
@@ -1171,7 +1173,7 @@ app.get("/api/groq-status", (req,res) => {
   res.json({ ...groqStatus, configured:!!process.env.GROQ_API_KEY, latestForecast });
 });
 app.get("/api/groq-stats", (req,res) => { res.set("Cache-Control","no-store"); res.json(groqStats()); });
-async function runGroqShadowAnalysis() {
+async function runGroqPaperDecision() {
   if (!process.env.GROQ_API_KEY) { groqStatus.status="Waiting for GROQ_API_KEY"; return; }
   if (groqBusy || Date.now()-groqLastAttemptAt < GROQ_INTERVAL_MS || Date.now() < groqBackoffUntil) return;
   const ticker=latest.marketTicker, price=Number(latest.cfPrice), strike=Number(latest.strike), tickAt=Number(latest.cfTimestamp);
@@ -1186,14 +1188,15 @@ async function runGroqShadowAnalysis() {
   const closeAt=Date.parse(latest.marketCloseTime), secondsToClose=Number.isFinite(closeAt)?(closeAt-Date.now())/1000:null;
   const snapshot={ticker,xrpIndexPrice:price,strike,secondsToClose,
     orderbook:bookTrusted?{yesBid:latest.yesBid,yesAsk:latest.yesAsk,noBid:latest.noBid,noAsk:latest.noAsk}:null,
-    orderbookTrusted:bookTrusted,recentTicks:paperHistory.slice(-45).map(p=>({time:p.time,price:p.price})),
-    mainBotSignal:paperStatus.lastSignal};
-  groqBusy=true; groqLastAttemptAt=Date.now(); groqStatus={...groqStatus,status:"Analyzing current XRP market",lastAttemptAt:new Date().toISOString(),lastError:null};
+    orderbookTrusted:bookTrusted,recentTicks:paperHistory.slice(-60).map(p=>({time:p.time,price:p.price})),
+    mainBotSignal:paperStatus.lastSignal,
+    instruction:"You are the autonomous head paper trader. Decide whether XRP index settles above the strike (YES), below it (NO), or edge unclear (NEUTRAL). Use only supplied data. Be conservative; do not invent missing data. Return JSON with yesProbability (0-100), direction (YES/NO/NEUTRAL), confidence (0-100 subjective), rationale (max 220 chars), dataWarning (max 140 chars). Confidence is not a calibrated probability. No guarantees."};
+  groqBusy=true; groqLastAttemptAt=Date.now(); groqStatus={...groqStatus,status:"Groq analyzing live market",lastAttemptAt:new Date().toISOString(),lastError:null};
   try {
     const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
       method:"POST",headers:{"Authorization":"Bearer "+process.env.GROQ_API_KEY,"Content-Type":"application/json"},
       body:JSON.stringify({model:GROQ_MODEL,temperature:0.2,max_tokens:350,response_format:{type:"json_object"},
-        messages:[{role:"system",content:"You are an independent market analyst evaluating a Kalshi XRP 15-minute YES/NO contract. Use only the supplied snapshot. Return JSON with yesProbability (0-100), direction (YES/NO/NEUTRAL), confidence (0-100 subjective), rationale (max 220 chars), dataWarning (max 140 chars). Do not imply certainty. If inputs are weak or orderbook is untrusted, lower confidence and state the limitation. This is a shadow forecast only, not a trade instruction."},
+        messages:[{role:"system",content:"You are the autonomous decision engine for a strictly simulated Kalshi XRP 15-minute paper trader. Analyze only the supplied snapshot. Return valid JSON: yesProbability (0-100), direction (YES/NO/NEUTRAL), confidence (0-100 subjective), rationale (max 220 chars), dataWarning (max 140 chars). Never claim certainty. If data is weak, stale, incomplete, or book is untrusted, choose NEUTRAL or low confidence. Do not recommend or execute real-money trades."},
         {role:"user",content:JSON.stringify(snapshot)}]})
     });
     const data=await response.json();
@@ -1204,98 +1207,48 @@ async function runGroqShadowAnalysis() {
     const parsed=JSON.parse(raw);
     const probability=Math.max(0,Math.min(100,Number(parsed.yesProbability)||0));
     const direction=["YES","NO","NEUTRAL"].includes(String(parsed.direction||"").toUpperCase())?String(parsed.direction).toUpperCase():(probability>=55?"YES":probability<=45?"NO":"NEUTRAL");
+    const confidence=Math.max(0,Math.min(100,Number(parsed.confidence)||0));
     const clean=v=>String(v||"").replace(/[<>]/g,"").slice(0,240);
     const forecast={ticker,model:GROQ_MODEL,createdAt:new Date().toISOString(),xrpPrice:price,strike,
-      yesProbability:Number(probability.toFixed(1)),side:probability>=50?"yes":"no",direction,
-      confidence:Math.max(0,Math.min(100,Number(parsed.confidence)||0)),
+      yesProbability:Number(probability.toFixed(1)),direction,confidence,
       rationale:clean(parsed.rationale),dataWarning:clean(parsed.dataWarning),orderbookTrusted:bookTrusted,
-      result:null};
+      result:null,tradeStatus:"No paper trade opened"};
+    // Strict execution gates: trusted live book, one contract, one entry per market, 68% confidence.
+    if(direction!=="NEUTRAL" && confidence>=GROQ_MIN_CONFIDENCE) {
+      const alreadyTraded=paperJournal.trades.some(t=>t.ticker===ticker && t.strategyId==="groq-ai");
+      const side=direction.toLowerCase(), ask=Number(side==="yes"?latest.yesAsk:latest.noAsk), bid=Number(side==="yes"?latest.yesBid:latest.noBid);
+      if(alreadyTraded) forecast.tradeStatus="No trade: Groq already traded this market";
+      else if(!bookTrusted || !Number.isFinite(secondsToClose) || secondsToClose<90 || secondsToClose>840) forecast.tradeStatus="No trade: untrusted book or outside entry window";
+      else if(!(ask>0.02 && ask<0.95 && bid>0 && bid<ask && ask-bid<=0.12)) forecast.tradeStatus="No trade: invalid quote or spread too wide";
+      else {
+        const entryPrice=Math.min(0.99,ask+0.011), fee=0.02;
+        const trade={id:ticker+":groq-ai:"+Date.now(),ticker,side,contracts:1,strategyId:"groq-ai",strategy:"Groq GPT-OSS 120B",
+          aiConfidence:confidence,aiRationale:forecast.rationale,entryPrice:Number(entryPrice.toFixed(4)),quotedAsk:Number(ask.toFixed(4)),
+          riskAdjustmentPct:10,calibrationMode:false,modeledFill:false,slippage:0.011,fee,enteredAt:forecast.createdAt,
+          benchmarkAtEntry:price,strike,fillSource:"trusted-kalshi-orderbook-ask+1.1c-slippage",bookTrustedAtEntry:true,
+          secondsToCloseAtEntry:Math.round(secondsToClose),status:"pending",pnl:null,grossPnl:null,result:null,
+          lifecycle:[{stage:"signal",at:forecast.createdAt,detail:"Groq "+direction+" · "+confidence+"% subjective confidence"},
+            {stage:"entry",at:forecast.createdAt,detail:"Paper simulated ask fill + 1.1¢ slippage and 2¢ fee"}]};
+        paperJournal.trades.push(trade); paperJournal.trades=paperJournal.trades.slice(-5000); savePaperJournal();
+        forecast.tradeStatus="PAPER TRADE OPENED: "+direction+" · 1 contract · "+confidence+"% confidence";
+        console.log("GROQ PAPER ENTRY:",JSON.stringify({ticker,side,confidence,entryPrice}));
+      }
+    } else forecast.tradeStatus=direction==="NEUTRAL"?"No trade: Groq selected NEUTRAL":"No trade: confidence below "+GROQ_MIN_CONFIDENCE+"%";
     groqJournal.predictions.push(forecast);
     groqJournal.calls.push({day,at:forecast.createdAt,ticker});
     saveGroqJournal();
     groqBackoffUntil=0;
-    groqStatus={status:"Forecast recorded",lastAttemptAt:forecast.createdAt,lastSuccessAt:forecast.createdAt,lastError:null,model:GROQ_MODEL};
-    console.log("GROQ SHADOW FORECAST:",JSON.stringify({ticker,direction,yesProbability:forecast.yesProbability,confidence:forecast.confidence}));
+    groqStatus={status:"Decision recorded",lastAttemptAt:forecast.createdAt,lastSuccessAt:forecast.createdAt,lastError:null,model:GROQ_MODEL,tradeStatus:forecast.tradeStatus};
+    console.log("GROQ PAPER DECISION:",JSON.stringify({ticker,direction,yesProbability:forecast.yesProbability,confidence,tradeStatus:forecast.tradeStatus}));
   } catch(error) {
     const status=Number(error.status)||0;
     const delay=status===429?30*60*1000:status>=500?10*60*1000:5*60*1000;
     groqBackoffUntil=Date.now()+delay;
     groqStatus={...groqStatus,status:"Temporarily unavailable",lastError:String(error.message).slice(0,220),retryAfter:new Date(groqBackoffUntil).toISOString()};
-    console.warn("GROQ SHADOW ANALYST:",groqStatus.lastError);
+    console.warn("GROQ PAPER TRADER:",groqStatus.lastError);
   } finally { groqBusy=false; }
 }
-setInterval(runGroqShadowAnalysis,GROQ_INTERVAL_MS);
-
-// GEMINI HEAD OF PAPER TRADING (AI-selected direction; simulation only, no live orders).
-let geminiAnalysis = { status: "Autonomous paper trader initializing", result: null, analyzedAt: null };
-let geminiLastCallAt = 0;
-let geminiAutoEnabled = true;
-let geminiAutoBusy = false;
-let geminiLastTradeTicker = null;
-const GEMINI_MIN_CONFIDENCE = 68;
-const GEMINI_AUTO_INTERVAL_MS = 60000;
-app.get("/api/gemini-status", (req, res) => { res.set("Cache-Control", "no-store"); res.json({ ...geminiAnalysis, autoEnabled: geminiAutoEnabled, minConfidence: GEMINI_MIN_CONFIDENCE, lastTradeTicker: geminiLastTradeTicker }); });
-app.post("/api/gemini-auto", express.json(), (req, res) => {
-  if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ error: "enabled boolean required" });
-  geminiAutoEnabled = req.body.enabled;
-  res.json({ ok: true, autoEnabled: geminiAutoEnabled, note: "Gemini auto-trader controls paper trades only." });
-});
-async function runGeminiPaperDecision(manual = false) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("GEMINI_API_KEY missing in Render environment");
-  if (Date.now() - geminiLastCallAt < 30000) throw new Error("Gemini rate guard: wait 30 seconds between requests");
-  const price = Number(latest.cfPrice), strike = Number(latest.strike);
-  if (!latest.cfTimestamp || Date.now() - Number(latest.cfTimestamp) > 15000 || !Number.isFinite(price) || !Number.isFinite(strike) || !latest.marketTicker)
-    throw new Error("Live XRP/Kalshi data is stale or incomplete; decision paused");
-  const closeAt = Date.parse(latest.marketCloseTime), secondsToClose = Number.isFinite(closeAt) ? (closeAt-Date.now())/1000 : NaN;
-  const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
-  const payload = {
-    ticker: latest.marketTicker, xrpPrice: price, strike, secondsToClose,
-    yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk,
-    bookTrusted, recentTicks: paperHistory.slice(-60).map(p => ({ time:p.time, price:p.price })),
-    botSignal: paperStatus.lastSignal,
-    instruction: "Choose YES, NO, or NEUTRAL for whether XRP index settles above this market's strike. Be conservative. NEUTRAL if edge is unclear. Confidence is subjective, not a calibrated win probability."
-  };
-  geminiLastCallAt = Date.now();
-  geminiAnalysis.status = "Gemini analyzing live market for paper trade…";
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(apiKey), {
-    method:"POST", headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({contents:[{role:"user",parts:[{text:"Act as autonomous chief paper trader. Analyze only supplied snapshot, never claim outside live data. Return JSON: direction (YES, NO, NEUTRAL), confidence (0-100 subjective), rationale (max 220 chars), dataWarning (max 140 chars). No guarantees. Snapshot: "+JSON.stringify(payload)}]}],generationConfig:{responseMimeType:"application/json",temperature:0.2}})
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error?.message || "Gemini API request failed");
-  const parsed = JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
-  const direction = ["YES","NO","NEUTRAL"].includes(String(parsed.direction).toUpperCase()) ? String(parsed.direction).toUpperCase() : "NEUTRAL";
-  const confidence = Math.max(0,Math.min(100,Number(parsed.confidence)||0));
-  const clean = v => String(v||"").replace(/[<>]/g,"").slice(0,240);
-  const result = { direction, confidence, rationale:clean(parsed.rationale), dataWarning:clean(parsed.dataWarning), alignment: direction === "NEUTRAL" ? "NEUTRAL" : ((direction === (price >= strike ? "YES" : "NO")) ? "AGREES_WITH_STRIKE" : "COUNTERTREND") };
-  geminiAnalysis = { status:"Ready", result, analyzedAt:new Date().toISOString(), ticker:latest.marketTicker, autoEnabled:geminiAutoEnabled };
-  // Strict guardrails: only one AI trade per 15m market; trusted book; good spread; ample time; confidence floor.
-  if (!manual && !geminiAutoEnabled) return geminiAnalysis;
-  const ticker = latest.marketTicker;
-  if (direction === "NEUTRAL" || confidence < GEMINI_MIN_CONFIDENCE) { geminiAnalysis.tradeStatus = "No trade: neutral/low confidence"; return geminiAnalysis; }
-  if (geminiLastTradeTicker === ticker || paperJournal.trades.some(t => t.ticker === ticker && t.strategyId === "gemini-ai")) { geminiAnalysis.tradeStatus = "No trade: already traded this market"; return geminiAnalysis; }
-  if (!bookTrusted || !Number.isFinite(secondsToClose) || secondsToClose < 90 || secondsToClose > 840) { geminiAnalysis.tradeStatus = "No trade: book untrusted or outside safe entry window"; return geminiAnalysis; }
-  const side = direction.toLowerCase(), ask = Number(side === "yes" ? latest.yesAsk : latest.noAsk), bid = Number(side === "yes" ? latest.yesBid : latest.noBid);
-  if (!(ask > 0.02 && ask < 0.95 && bid > 0 && bid < ask && ask-bid <= 0.12)) { geminiAnalysis.tradeStatus = "No trade: invalid quote or excessive spread"; return geminiAnalysis; }
-  const entryPrice = Math.min(0.99,ask+0.011), fee=0.02;
-  const trade = { id:ticker+":gemini-ai:"+Date.now(),ticker,side,contracts:1,strategyId:"gemini-ai",strategy:"Gemini AI Head Trader",aiConfidence:confidence,aiRationale:result.rationale,entryPrice:Number(entryPrice.toFixed(4)),quotedAsk:Number(ask.toFixed(4)),riskAdjustmentPct:10,calibrationMode:false,modeledFill:false,slippage:0.011,fee,enteredAt:new Date().toISOString(),benchmarkAtEntry:price,strike,fillSource:"trusted-kalshi-orderbook-ask+1.1c-slippage",bookTrustedAtEntry:true,secondsToCloseAtEntry:Math.round(secondsToClose),status:"pending",pnl:null,grossPnl:null,result:null,lifecycle:[{stage:"signal",at:new Date().toISOString(),detail:"Gemini AI direction "+direction+" · "+confidence+"% subjective confidence"},{stage:"entry",at:new Date().toISOString(),detail:"Paper simulated ask fill + 1.1¢ slippage and 2¢ fee"}]};
-  paperJournal.trades.push(trade); paperJournal.trades=paperJournal.trades.slice(-5000); savePaperJournal();
-  geminiLastTradeTicker=ticker; geminiAnalysis.tradeStatus="PAPER TRADE OPENED: "+direction+" · 1 contract · "+confidence+"% confidence";
-  console.log("GEMINI PAPER ENTRY:",JSON.stringify({ticker,side,confidence,entryPrice,tradeStatus:geminiAnalysis.tradeStatus}));
-  return geminiAnalysis;
-}
-app.post("/api/gemini-analyze", async (req,res) => {
-  try { res.json(await runGeminiPaperDecision(true)); }
-  catch(error) { geminiAnalysis.status="Unavailable"; res.status(502).json({error:"Gemini decision failed: "+String(error.message).slice(0,220)}); }
-});
-setInterval(async () => {
-  if (!geminiAutoEnabled || geminiAutoBusy || !process.env.GEMINI_API_KEY || Date.now()-geminiLastCallAt<60000) return;
-  geminiAutoBusy=true;
-  try { await runGeminiPaperDecision(false); }
-  catch(error) { geminiAnalysis.status="Unavailable"; geminiAnalysis.error=String(error.message).slice(0,200); console.warn("GEMINI AUTO PAPER:",geminiAnalysis.error); }
-  finally { geminiAutoBusy=false; }
-}, GEMINI_AUTO_INTERVAL_MS);
+setInterval(runGroqPaperDecision,GROQ_INTERVAL_MS);
 
 // DASHBOARD STATUS ENDPOINT
 
