@@ -23,6 +23,10 @@ jobs:
         run: npm install
       - name: Validate server JavaScript syntax
         run: node --check server.js
+      - name: Validate research challenger syntax
+        run: node --check lib/research-challenger.js
+      - name: Run automated unit tests
+        run: npm test
       - name: Validate AI repair agent syntax
         run: node --check scripts/ai-repair-agent.mjs
       - name: Check patch whitespace
