@@ -336,6 +336,11 @@ async function update() {
     const data = await response.json();
     latestFeedData = data;
 
+    // REST polling is an independent chart-data fallback. The WebSocket may
+    // remain open while a browser/proxy drops or stalls individual messages.
+    // The chart deduplicates by source timestamp, so this is safe every poll.
+    if (typeof acceptLiveChartSnapshot === "function") acceptLiveChartSnapshot(data);
+
     const tickAgeMs = data.cfTimestamp ? Date.now() - Number(data.cfTimestamp) : Infinity;
     const benchmarkFresh = tickAgeMs >= -30000 && tickAgeMs <= 15000;
     const connectedLabel = !data.connected ? "Disconnected · reconnecting" :
@@ -482,9 +487,15 @@ function acceptLiveChartSnapshot(data) {
   liveChartStrike = Number.isFinite(strike) && strike > 0 ? strike : null;
   $("chartStrikeLabel").textContent = liveChartStrike === null ? "Strike: waiting" : "Strike: $" + liveChartStrike.toFixed(6);
   const price = Number(data.cfPrice), time = Number(data.cfTimestamp);
-  if (Number.isFinite(price) && price > 0 && Number.isFinite(time) && time > lastChartTimestamp) {
-    liveChartPoints.push({ time, price });
-    lastChartTimestamp = time;
+  if (Number.isFinite(price) && price > 0 && Number.isFinite(time) && time > 0) {
+    if (time > lastChartTimestamp) {
+      liveChartPoints.push({ time, price });
+      lastChartTimestamp = time;
+    } else if (time === lastChartTimestamp && liveChartPoints.length) {
+      // Some feed updates can share a millisecond timestamp; refresh the
+      // latest plotted value rather than silently ignoring the new price.
+      liveChartPoints[liveChartPoints.length - 1].price = price;
+    }
     while (liveChartPoints.length && time - liveChartPoints[0].time > 300000) liveChartPoints.shift();
   }
   // Drive trend analytics from each live server tick, not slower REST polling.
