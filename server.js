@@ -1443,7 +1443,7 @@ async function runGroqPaperDecision() {
       // Parse and validate the plain-text JSON ourselves instead.
       body:JSON.stringify({model:GROQ_MODEL,temperature:0.1,max_tokens:450,
         messages:[
-          {role:"system",content:"You are a conservative analyst for a simulated XRP 15-minute Kalshi paper-trading research system. Return exactly one valid JSON object and nothing else. Required keys: yesProbability (number 0 to 100), direction (exactly YES, NO, or NEUTRAL), confidence (number 0 to 100), rationale (short string), dataWarning (short string). No markdown, no code fences, no extra keys. Confidence is subjective, not calibrated. Use only supplied data. If evidence is weak, choose NEUTRAL. Never claim certainty or suggest real-money execution."},
+          {role:"system",content:"You are a conservative analyst for a simulated XRP 15-minute Kalshi paper-trading research system. Return exactly one valid JSON object and nothing else. Required keys: yesProbability (number 0 to 100), direction (exactly YES, NO, or NEUTRAL), confidence (number 0 to 100), rationale (short string), dataWarning (short string). No markdown, no code fences, no extra keys. Confidence is subjective, not calibrated. Use only supplied data. Compare the latest price and 30s/60s chart movement against the previous Groq decision; update direction/probability/confidence if momentum, reversals, strike distance, or orderbook evidence changed. Avoid flip-flopping on tiny noise; explain material changes briefly. If evidence is weak, choose NEUTRAL. Never claim certainty or suggest real-money execution."},
           {role:"user",content:JSON.stringify(snapshot)}
         ]})
     });
