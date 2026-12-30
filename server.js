@@ -108,6 +108,8 @@ const latest = {
   noBid: null,
   noAsk: null,
   strike: null,
+  strikeSource: null,
+  strikeReason: null,
   strikeType: null,
   strikeUpdatedAt: null,
   marketCloseTime: null,
@@ -829,7 +831,10 @@ async function refreshActiveMarket() {
 
     if (oldTicker === newTicker) {
       latest.marketStatus = market.status;
-      latest.strike = resolveMarketStrike(market).strike;
+      const strikeResolution = resolveMarketStrike(market);
+      latest.strike = strikeResolution.strike;
+      latest.strikeSource = strikeResolution.source;
+      latest.strikeReason = strikeResolution.reason;
       latest.strikeType = market.strike_type ?? null;
       latest.strikeUpdatedAt = Date.now();
       latest.marketCloseTime = market.close_time ?? null;
@@ -1558,6 +1563,8 @@ app.get("/api/strike", (req, res) => {
     seriesTicker: "KXXRP15M",
     marketTicker: latest.marketTicker,
     strike: latest.strike,
+    strikeSource: latest.strikeSource,
+    strikeReason: latest.strikeReason,
     strikeType: latest.strikeType,
     marketStatus: latest.marketStatus,
     marketCloseTime: latest.marketCloseTime,
