@@ -175,6 +175,40 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
 .quick-tile .value { font-size:22px; }
 .quick-action { border:1px solid #35445d; background:#172438; color:#e8eefb; border-radius:10px; padding:12px 15px; width:100%; font-weight:bold; margin-top:14px; }
 
+
+/* Trading-terminal visual refresh */
+body{background:#070b12;color:#e8edf7;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px}
+.container{max-width:1440px;margin:0 auto}
+header{padding:18px 22px;margin:0 0 18px;background:linear-gradient(120deg,#101a2a,#0b111d);border:1px solid #1d2b40;border-radius:16px}
+h1{font-size:25px;letter-spacing:.08em;font-weight:800}
+.subtitle{color:#8190a8;line-height:1.5}
+.status{background:#0a1421;border:1px solid #263a50;color:#cbd6e7;padding:9px 13px}
+.card{background:#0e1725;border:1px solid #1e2d42;border-radius:16px;padding:22px;margin-bottom:18px;box-shadow:0 12px 35px rgba(0,0,0,.16)}
+.label{color:#8192aa;font-size:10px;font-weight:750;letter-spacing:1.35px}
+.top-trend-card{background:linear-gradient(120deg,#101f30,#0b1522);border-color:#29415b;padding:18px}
+.top-trend-signal{font-size:27px}
+.quick-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
+.quick-tile{background:#0a121e;border:1px solid #1e3045;border-radius:12px;padding:16px}
+.quick-tile .value{font-size:23px;margin-top:9px}
+.live-chart-wrap{background:#080f19;border:1px solid #1e3045;border-radius:13px;padding:14px;margin:16px 0}
+#livePriceChart{height:280px}
+.quick-action{background:#15253a;border:1px solid #34506d;color:#dce8f7;cursor:pointer;transition:.2s}
+.quick-action:hover{background:#1c3450}
+.paper-stat{background:#09121e;border-color:#1e3045}
+@media(min-width:1000px){
+ #quickPanel{display:grid!important;grid-template-columns:minmax(0,1.5fr) minmax(330px,1fr);column-gap:18px;align-items:start}
+ #quickPanel>.label,#quickPanel>.top-trend-card,#quickPanel>.live-chart-wrap,#quickPanel>.quick-grid,#quickPanel>#quickActivity,#quickPanel>.quick-tile,#quickPanel>#detailsToggle,#quickPanel>.subtitle{grid-column:1/-1}
+ #quickPanel>.top-trend-card{grid-column:1/-1}
+ #quickPanel>.live-chart-wrap{grid-column:1/2;grid-row:auto}
+ #quickPanel>.quick-grid{grid-column:2/3;grid-row:auto}
+}
+@media(max-width:760px){
+ body{padding:10px}.container{width:100%}header{padding:15px;margin-bottom:12px}
+ .card{padding:15px}.quick-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .quick-tile{padding:12px}.quick-tile .value{font-size:19px}
+ #livePriceChart{height:220px}
+}
+
 </style>
 </head>
 
@@ -199,6 +233,11 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
     <div class="subtitle" id="topTickEvidence">Trend updates from incoming XRP benchmark ticks, EMA structure and short-term momentum.</div>
     <div class="trend-meter"><div id="topTrendMeterFill"></div></div>
     <div class="subtitle">Strength is a technical score, not a win probability. No signal can be guaranteed accurate.</div>
+  </div>
+
+  <div class="live-chart-wrap">
+    <div class="live-chart-meta"><span> XRP / USD · LIVE BENCHMARK · 5 MIN</span><strong id="chartStrikeLabel">Strike: waiting</strong></div>
+    <canvas id="livePriceChart" aria-label="Live XRP benchmark price chart"></canvas>
   </div>
   <div class="quick-grid">
     <div class="quick-tile"><div class="label">Bot status</div><div class="value yellow" id="quickBot">Checking…</div></div>
