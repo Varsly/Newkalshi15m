@@ -971,7 +971,11 @@ async function updateForecastStats() {
     $("forecastAccuracy").textContent = stats.directionalAccuracy === null ? "--" : stats.directionalAccuracy.toFixed(1) + "%";
     $("forecastBrier").textContent = "Brier score: " + (stats.brierScore === null ? "awaiting outcomes" : stats.brierScore.toFixed(4) + " (lower is better; 0 perfect, 0.25 baseline for 50/50)");
     const tiers = stats.confidenceTiers || [];
-    $("forecastTiers").textContent = "Observed accuracy by model confidence: " + (tiers.length ? tiers.map(t => t.label + " · " + (t.accuracy === null ? "—" : t.accuracy.toFixed(1) + "%") + " (" + t.samples + ")").join(" | ") : "awaiting settled forecasts") + ". These are historical results, not calibrated odds.";
+    const adaptive = stats.adaptiveCalibration || [];
+    $("forecastTiers").textContent = "Observed accuracy by model confidence: " + (tiers.length ? tiers.map(t => t.label + " · " + (t.accuracy === null ? "—" : t.accuracy.toFixed(1) + "%") + " (" + t.samples + ")").join(" | ") : "awaiting settled forecasts") + ".";
+    $("forecastNote").textContent = stats.adaptiveReady
+      ? "Adaptive calibration is eligible by overall sample size. Tier adjustments require 20 resolved samples in that band; suggested confidence is deliberately shrunk halfway toward 50%, capped at 85%. " + stats.note
+      : "Adaptive calibration remains OFF until 30 resolved forecasts overall; each confidence band also needs 20 resolved samples. " + stats.note;
     $("forecastNote").textContent = stats.note + " Results are subject to small-sample noise and free-tier journal loss.";
   } catch (error) { $("forecastNote").textContent = "Scorecard: " + error.message; }
 }
