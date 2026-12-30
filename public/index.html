@@ -301,6 +301,13 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
     <div class="subtitle" id="groqScore" style="margin-top:7px">Accuracy: -- · Settled forecasts: 0</div>
     <div class="subtitle" id="groqHealth" style="margin-top:7px">Status details will appear here.</div>
   </div>
+  <div class="quick-tile" style="margin-top:14px">
+    <div class="label">Live system diagnostics · read-only</div>
+    <div class="value yellow" id="diagnosticOverall">Checking system health…</div>
+    <div class="subtitle" id="diagnosticSummary" style="margin-top:7px">Verifying tick freshness, market strike, orderbook integrity, paper engine and AI feed.</div>
+    <div id="diagnosticChecks" style="margin-top:10px"></div>
+    <div class="subtitle" style="margin-top:8px">Health checks are monitoring signals, not proof of profitability. Paper-only.</div>
+  </div>
   <section class="quick-tile ai-lab" style="margin-top:14px">
     <div class="ai-lab-head"><div><div class="label">AI MODEL LAB</div><div class="ai-lab-title">Shadow ensemble <span class="ai-live-dot"></span><span class="ai-live-label">LIVE SNAPSHOT</span></div></div><div class="ai-tag">RESEARCH</div></div>
     <div class="ai-main-row"><div><div class="ai-direction-label">MODEL DIRECTION</div><div id="shadowModelDirection" class="ai-direction">WAITING <span>—</span></div><div id="shadowModelConfidence" class="ai-confidence">Awaiting model snapshot</div></div><div class="ai-ring" id="shadowModelRing"><div><strong id="shadowRingPercent">--</strong><small>YES SCORE</small></div></div></div>
@@ -1151,7 +1158,7 @@ function syncTopTickTrend(){
 
 async function updateQuickPanel() {
   try {
-    const [statusR, statsR, botR, groqR, groqStatsR, shadowR, bookR, recoveryR] = await Promise.all([
+    const [statusR, statsR, botR, groqR, groqStatsR, shadowR, bookR, recoveryR, diagnosticsResponse] = await Promise.all([
       fetch("/api/status", { cache: "no-store" }),
       fetch("/api/paper-stats", { cache: "no-store" }),
       fetch("/api/paper-status", { cache: "no-store" }),
@@ -1159,7 +1166,8 @@ async function updateQuickPanel() {
       fetch("/api/groq-stats", { cache: "no-store" }),
       fetch("/api/shadow-models", { cache: "no-store" }).catch(() => null),
       fetch("/api/orderbook-health", { cache: "no-store" }).catch(() => null),
-      fetch("/api/orderbook-recovery", { cache: "no-store" }).catch(() => null)
+      fetch("/api/orderbook-recovery", { cache: "no-store" }).catch(() => null),
+      fetch("/api/diagnostics", { cache: "no-store" }).catch(() => null)
     ]);
     const failedApis = [
       !statusR.ok && "/api/status", !statsR.ok && "/api/paper-stats",
@@ -1179,6 +1187,7 @@ async function updateQuickPanel() {
     const shadow = shadowR && shadowR.ok ? await shadowR.json() : { total: 0, resolved: 0, brierScore: null, accuracy: null, note: "Shadow model API temporarily unavailable." };
     const bookHealth = bookR && bookR.ok ? await bookR.json() : null;
     const recovery = recoveryR && recoveryR.ok ? await recoveryR.json() : null;
+    const diagnosticsR = diagnosticsResponse;
     // The compact dashboard owns the header heartbeat; legacy detailed polling is disabled here.
     const header = $("connection");
     const headerDot = $("dot");
@@ -1187,6 +1196,21 @@ async function updateQuickPanel() {
       const benchmarkFresh = benchmarkAge >= -30000 && benchmarkAge <= 15000;
       header.textContent = !status.connected ? "Disconnected · reconnecting" : benchmarkFresh ? "Connected · XRP live" : status.cfTimestamp ? "Connected · XRP feed stale" : "Connected · waiting for XRP feed";
       headerDot.style.color = !status.connected ? "#ff5252" : benchmarkFresh ? "#36e0a1" : "#ffc857";
+    }
+    if (diagnosticsR && diagnosticsR.ok) {
+      const diagnostics = await diagnosticsR.json();
+      const overall = $("diagnosticOverall");
+      overall.textContent = diagnostics.overall.toUpperCase() + (diagnostics.entriesAllowed ? " · PAPER ENTRIES ENABLED" : " · ENTRY GATES CLOSED");
+      overall.className = "value " + (diagnostics.overall === "healthy" ? "green" : diagnostics.overall === "blocked" ? "red" : "yellow");
+      $("diagnosticSummary").textContent = "Read-only checks · " + diagnostics.checks.filter(x => x.status === "ok").length + "/" + diagnostics.checks.length + " healthy · " + (diagnostics.paperOnly ? "paper-only mode confirmed" : "mode unknown");
+      $("diagnosticChecks").innerHTML = diagnostics.checks.map(x => {
+        const color = x.status === "ok" ? "#36e0a1" : x.status === "blocked" ? "#ff6c79" : x.status === "off" ? "#8192aa" : "#ffc857";
+        return '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid #1e3045;font-size:11px"><span>' + x.label + '</span><span style="color:' + color + ';text-align:right">' + x.status.toUpperCase() + ' · ' + x.detail + '</span></div>';
+      }).join("");
+    } else {
+      $("diagnosticOverall").textContent = "DIAGNOSTICS UNAVAILABLE";
+      $("diagnosticOverall").className = "value yellow";
+      $("diagnosticSummary").textContent = "Health endpoint did not respond; do not treat this as a healthy signal.";
     }
     const age = bot.lastXrpTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(bot.lastXrpTickAt)) / 1000)) : null;
     const fresh = age !== null && age <= 20;
