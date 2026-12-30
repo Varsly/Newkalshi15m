@@ -400,6 +400,22 @@ async function settlePaperTrades() {
       savePaperJournal();
     } catch (error) { console.error("Paper settlement check failed:", error.message); }
   }
+  // Resolve Groq shadow forecasts against official Kalshi settlement.
+  const groqUnresolved = [...new Set(groqJournal.predictions.filter(p=>!p.result).map(p=>p.ticker))];
+  for (const ticker of groqUnresolved) {
+    try {
+      const response=await fetch(REST_BASE+"/markets/"+encodeURIComponent(ticker));
+      if (!response.ok) continue;
+      const body=await response.json(), market=body.market||body;
+      const result=String(market.result||"").toLowerCase();
+      if (market.status==="settled" && (result==="yes"||result==="no")) {
+        for (const prediction of groqJournal.predictions) if (prediction.ticker===ticker && !prediction.result) {
+          prediction.result=result; prediction.resolvedAt=new Date().toISOString();
+        }
+        saveGroqJournal();
+      }
+    } catch(error) { console.error("Groq forecast settlement check failed:",ticker,error.message); }
+  }
   // Resolve forecasts even if the paper trader did not enter that contract.
   const unresolved = [...new Set(predictionJournal.predictions.filter(p => !p.result).map(p => p.ticker))];
   for (const ticker of unresolved) {
@@ -1113,6 +1129,102 @@ function connect() {
 }
 
 
+
+// GROQ INDEPENDENT SHADOW ANALYST: records forecasts only; never opens trades.
+const GROQ_MODEL = "openai/gpt-oss-20b";
+const GROQ_INTERVAL_MS = 30000;
+const GROQ_MAX_CALLS_PER_UTC_DAY = 90; // conservative cap below published free-tier daily limits
+const GROQ_FILE = path.join(__dirname, "data", "groq-forecasts.json");
+let groqJournal = { predictions: [], calls: [] };
+try {
+  if (fs.existsSync(GROQ_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(GROQ_FILE, "utf8"));
+    if (saved && Array.isArray(saved.predictions)) groqJournal = { predictions:saved.predictions, calls:Array.isArray(saved.calls)?saved.calls:[] };
+  }
+} catch (error) { console.error("Groq journal load failed:", error.message); }
+function saveGroqJournal() {
+  try {
+    fs.mkdirSync(path.dirname(GROQ_FILE), { recursive:true });
+    groqJournal.predictions = groqJournal.predictions.slice(-3000);
+    groqJournal.calls = groqJournal.calls.filter(x => x.day >= new Date(Date.now()-3*86400000).toISOString().slice(0,10)).slice(-500);
+    const tmp = GROQ_FILE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(groqJournal, null, 2));
+    fs.renameSync(tmp, GROQ_FILE);
+  } catch (error) { console.error("Groq journal save failed:", error.message); }
+}
+let groqStatus = { status:"Waiting for GROQ_API_KEY", lastAttemptAt:null, lastSuccessAt:null, lastError:null, model:GROQ_MODEL };
+let groqBusy = false, groqLastAttemptAt = 0, groqBackoffUntil = 0;
+function groqStats() {
+  const resolved = groqJournal.predictions.filter(p => p.result === "yes" || p.result === "no");
+  const correct = resolved.filter(p => p.side === p.result).length;
+  const brier = resolved.length ? resolved.reduce((sum,p) => sum + Math.pow(Number(p.yesProbability)/100 - (p.result === "yes" ? 1 : 0),2),0)/resolved.length : null;
+  return { model:GROQ_MODEL, total:groqJournal.predictions.length, resolved:resolved.length,
+    pending:groqJournal.predictions.filter(p => !p.result).length, correct,
+    accuracy:resolved.length ? correct/resolved.length*100 : null, brierScore:brier,
+    callsToday:groqJournal.calls.filter(x => x.day === new Date().toISOString().slice(0,10)).length,
+    dailyCallCap:GROQ_MAX_CALLS_PER_UTC_DAY,
+    note:"Independent shadow forecasts only; no trades. Results use official Kalshi settlement. Small samples are not evidence of a durable edge." };
+}
+app.get("/api/groq-status", (req,res) => {
+  res.set("Cache-Control","no-store");
+  const latestForecast = groqJournal.predictions[groqJournal.predictions.length-1] || null;
+  res.json({ ...groqStatus, configured:!!process.env.GROQ_API_KEY, latestForecast });
+});
+app.get("/api/groq-stats", (req,res) => { res.set("Cache-Control","no-store"); res.json(groqStats()); });
+async function runGroqShadowAnalysis() {
+  if (!process.env.GROQ_API_KEY) { groqStatus.status="Waiting for GROQ_API_KEY"; return; }
+  if (groqBusy || Date.now()-groqLastAttemptAt < GROQ_INTERVAL_MS || Date.now() < groqBackoffUntil) return;
+  const ticker=latest.marketTicker, price=Number(latest.cfPrice), strike=Number(latest.strike), tickAt=Number(latest.cfTimestamp);
+  if (!ticker || !Number.isFinite(price) || price<=0 || !Number.isFinite(strike) || strike<=0 ||
+      !Number.isFinite(tickAt) || Date.now()-tickAt>15000 || paperHistory.length<20) return;
+  if (groqJournal.predictions.some(p=>p.ticker===ticker)) return;
+  const day=new Date().toISOString().slice(0,10);
+  if (groqJournal.calls.filter(x=>x.day===day).length>=GROQ_MAX_CALLS_PER_UTC_DAY) {
+    groqStatus.status="Daily free-tier safety cap reached"; return;
+  }
+  const bookTrusted=!orderbookNeedsSnapshot && !(latest.errors||[]).includes("Order book crossed or out of sync");
+  const closeAt=Date.parse(latest.marketCloseTime), secondsToClose=Number.isFinite(closeAt)?(closeAt-Date.now())/1000:null;
+  const snapshot={ticker,xrpIndexPrice:price,strike,secondsToClose,
+    orderbook:bookTrusted?{yesBid:latest.yesBid,yesAsk:latest.yesAsk,noBid:latest.noBid,noAsk:latest.noAsk}:null,
+    orderbookTrusted:bookTrusted,recentTicks:paperHistory.slice(-45).map(p=>({time:p.time,price:p.price})),
+    mainBotSignal:paperStatus.lastSignal};
+  groqBusy=true; groqLastAttemptAt=Date.now(); groqStatus={...groqStatus,status:"Analyzing current XRP market",lastAttemptAt:new Date().toISOString(),lastError:null};
+  try {
+    const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
+      method:"POST",headers:{"Authorization":"Bearer "+process.env.GROQ_API_KEY,"Content-Type":"application/json"},
+      body:JSON.stringify({model:GROQ_MODEL,temperature:0.2,max_tokens:350,response_format:{type:"json_object"},
+        messages:[{role:"system",content:"You are an independent market analyst evaluating a Kalshi XRP 15-minute YES/NO contract. Use only the supplied snapshot. Return JSON with yesProbability (0-100), direction (YES/NO/NEUTRAL), confidence (0-100 subjective), rationale (max 220 chars), dataWarning (max 140 chars). Do not imply certainty. If inputs are weak or orderbook is untrusted, lower confidence and state the limitation. This is a shadow forecast only, not a trade instruction."},
+        {role:"user",content:JSON.stringify(snapshot)}]})
+    });
+    const data=await response.json();
+    if(!response.ok) {
+      const err=new Error(data.error?.message||"Groq API HTTP "+response.status); err.status=response.status; throw err;
+    }
+    const raw=data.choices?.[0]?.message?.content||"{}";
+    const parsed=JSON.parse(raw);
+    const probability=Math.max(0,Math.min(100,Number(parsed.yesProbability)||0));
+    const direction=["YES","NO","NEUTRAL"].includes(String(parsed.direction||"").toUpperCase())?String(parsed.direction).toUpperCase():(probability>=55?"YES":probability<=45?"NO":"NEUTRAL");
+    const clean=v=>String(v||"").replace(/[<>]/g,"").slice(0,240);
+    const forecast={ticker,model:GROQ_MODEL,createdAt:new Date().toISOString(),xrpPrice:price,strike,
+      yesProbability:Number(probability.toFixed(1)),side:probability>=50?"yes":"no",direction,
+      confidence:Math.max(0,Math.min(100,Number(parsed.confidence)||0)),
+      rationale:clean(parsed.rationale),dataWarning:clean(parsed.dataWarning),orderbookTrusted:bookTrusted,
+      result:null};
+    groqJournal.predictions.push(forecast);
+    groqJournal.calls.push({day,at:forecast.createdAt,ticker});
+    saveGroqJournal();
+    groqBackoffUntil=0;
+    groqStatus={status:"Forecast recorded",lastAttemptAt:forecast.createdAt,lastSuccessAt:forecast.createdAt,lastError:null,model:GROQ_MODEL};
+    console.log("GROQ SHADOW FORECAST:",JSON.stringify({ticker,direction,yesProbability:forecast.yesProbability,confidence:forecast.confidence}));
+  } catch(error) {
+    const status=Number(error.status)||0;
+    const delay=status===429?30*60*1000:status>=500?10*60*1000:5*60*1000;
+    groqBackoffUntil=Date.now()+delay;
+    groqStatus={...groqStatus,status:"Temporarily unavailable",lastError:String(error.message).slice(0,220),retryAfter:new Date(groqBackoffUntil).toISOString()};
+    console.warn("GROQ SHADOW ANALYST:",groqStatus.lastError);
+  } finally { groqBusy=false; }
+}
+setInterval(runGroqShadowAnalysis,GROQ_INTERVAL_MS);
 
 // GEMINI HEAD OF PAPER TRADING (AI-selected direction; simulation only, no live orders).
 let geminiAnalysis = { status: "Autonomous paper trader initializing", result: null, analyzedAt: null };
