@@ -64,6 +64,36 @@ const paperStatus = {
 // PAPER-TRADING JOURNAL (simulation only; never submits real orders)
 const PAPER_FILE = path.join(__dirname, "data", "paper-trades.json");
 const paperHistory = [];
+const PREDICTION_FILE = path.join(__dirname, "data", "prediction-log.json");
+let predictionJournal = { predictions: [], updatedAt: null };
+try {
+  if (fs.existsSync(PREDICTION_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(PREDICTION_FILE, "utf8"));
+    if (saved && Array.isArray(saved.predictions)) predictionJournal = saved;
+  }
+} catch (error) { console.error("Prediction journal load failed:", error.message); }
+function savePredictionJournal() {
+  try {
+    predictionJournal.updatedAt = new Date().toISOString();
+    fs.mkdirSync(path.dirname(PREDICTION_FILE), { recursive: true });
+    const temp = PREDICTION_FILE + ".tmp";
+    fs.writeFileSync(temp, JSON.stringify(predictionJournal, null, 2));
+    fs.renameSync(temp, PREDICTION_FILE);
+  } catch (error) { console.error("Prediction journal save failed:", error.message); }
+}
+function predictionStats() {
+  const resolved = predictionJournal.predictions.filter(p => p.result === "yes" || p.result === "no");
+  const correct = resolved.filter(p => p.side === p.result).length;
+  const brier = resolved.length ? resolved.reduce((sum, p) => {
+    const prob = Math.max(0, Math.min(1, Number(p.yesProbability) / 100));
+    return sum + Math.pow(prob - (p.result === "yes" ? 1 : 0), 2);
+  }, 0) / resolved.length : null;
+  return { total: predictionJournal.predictions.length, resolved: resolved.length,
+    pending: predictionJournal.predictions.filter(p => !p.result).length,
+    correct, directionalAccuracy: resolved.length ? correct / resolved.length * 100 : null,
+    brierScore: brier, note: "Experimental forecast log; accuracy and Brier score are descriptive, not proof of a trading edge. Journal is ephemeral on Render free tier." };
+}
+
 let paperJournal = { trades: [], updatedAt: null };
 try {
   fs.mkdirSync(path.dirname(PAPER_FILE), { recursive: true });
@@ -190,6 +220,7 @@ function evaluatePaperEntry() {
 }
 async function settlePaperTrades() {
   const pending = paperJournal.trades.filter(t => t.status === "pending");
+  const unresolvedPredictions = predictionJournal.predictions.filter(p => !p.result && p.ticker);
   for (const trade of pending) {
     try {
       const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(trade.ticker));
@@ -198,6 +229,13 @@ async function settlePaperTrades() {
       const market = body.market || body;
       const result = String(market.result || "").toLowerCase();
       if (market.status !== "settled" || (result !== "yes" && result !== "no")) continue;
+      for (const prediction of unresolvedPredictions) {
+        if (prediction.ticker === trade.ticker || prediction.ticker === market.ticker) {
+          prediction.result = result;
+          prediction.resolvedAt = new Date().toISOString();
+        }
+      }
+      savePredictionJournal();
       const won = trade.side === result;
       trade.result = result;
       trade.status = "settled";
@@ -939,6 +977,38 @@ app.get("/api/paper-stats", (req, res) => {
 app.get("/api/paper-trades", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ trades: paperJournal.trades.slice(-100).reverse(), updatedAt: paperJournal.updatedAt });
+});
+
+// Prediction snapshots are logged by the browser, then scored against Kalshi settlement.
+app.post("/api/predictions", express.json({ limit: "32kb" }), (req, res) => {
+  const p = req.body || {};
+  if (!p.ticker || !Number.isFinite(Number(p.yesProbability)) || !Number.isFinite(Number(p.price)) || !Number.isFinite(Number(p.strike))) {
+    return res.status(400).json({ error: "ticker, numeric probability, price and strike required" });
+  }
+  const ticker = String(p.ticker).slice(0, 120);
+  const sampledAt = String(p.sampledAt || new Date().toISOString());
+  // Store at most one snapshot per ticker per 30-second bucket to prevent noisy duplicates.
+  const bucket = Math.floor(Date.parse(sampledAt) / 30000);
+  const exists = predictionJournal.predictions.some(x => x.ticker === ticker && x.bucket === bucket);
+  if (!exists) {
+    predictionJournal.predictions.push({
+      ticker, bucket, sampledAt, price: Number(p.price), strike: Number(p.strike),
+      yesProbability: Math.max(0, Math.min(100, Number(p.yesProbability))),
+      side: Number(p.yesProbability) >= 50 ? "yes" : "no",
+      model: "experimental-volatility-momentum-v1", result: null
+    });
+    predictionJournal.predictions = predictionJournal.predictions.slice(-5000);
+    savePredictionJournal();
+  }
+  res.json({ ok: true, recorded: !exists });
+});
+app.get("/api/prediction-stats", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(predictionStats());
+});
+app.get("/api/predictions", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ predictions: predictionJournal.predictions.slice(-100).reverse(), updatedAt: predictionJournal.updatedAt });
 });
 
 // Dedicated official Kalshi contract strike endpoint.
