@@ -1155,13 +1155,16 @@ async function updateQuickPanel() {
   if (quickPanelUpdateInFlight) return;
   quickPanelUpdateInFlight = true;
   const safeFetch = (url) => fetch(url, { cache: "no-store", signal: AbortSignal.timeout(7000) });
+  // Each endpoint fails independently: a Groq/stats timeout must not freeze
+  // the live price, chart, bot status, or other panels for the whole refresh.
+  const fallback = data => ({ ok: true, json: async () => data });
   try {
     const [statusR, statsR, botR, groqR, groqStatsR, shadowR, bookR, recoveryR, diagnosticsResponse] = await Promise.all([
-      safeFetch("/api/status"),
-      safeFetch("/api/paper-stats"),
-      safeFetch("/api/paper-status"),
-      safeFetch("/api/groq-status"),
-      safeFetch("/api/groq-stats"),
+      safeFetch("/api/status").catch(() => fallback(latestFeedData || {connected:false})),
+      safeFetch("/api/paper-stats").catch(() => fallback({total:0,pending:0,winRate:null,grossPnl:0,daily:[],feeNote:"Stats API timed out"})),
+      safeFetch("/api/paper-status").catch(() => fallback({enabled:false,historyPoints:0,bookTrusted:false,entries:0,lastSignal:"Paper status API timed out"})),
+      safeFetch("/api/groq-status").catch(() => fallback({configured:false,status:"Groq status API timed out"})),
+      safeFetch("/api/groq-stats").catch(() => fallback({resolved:0,pending:0,callsToday:0,dailyCallCap:0})),
       safeFetch("/api/shadow-models").catch(() => null),
       safeFetch("/api/orderbook-health").catch(() => null),
       safeFetch("/api/orderbook-recovery").catch(() => null),
@@ -1172,7 +1175,7 @@ async function updateQuickPanel() {
       !botR.ok && "/api/paper-status", !groqR.ok && "/api/groq-status",
       !groqStatsR.ok && "/api/groq-stats"
     ].filter(Boolean);
-    if (failedApis.length) throw new Error("Unavailable: " + failedApis.join(", "));
+    if (failedApis.length) $("quickActivity").textContent = "Partial API outage · " + failedApis.join(", ") + " · remaining panels continue updating.";
     if (!shadowR || !shadowR.ok) {
       $("shadowModelDirection").textContent = "Model lab temporarily unavailable";
       $("shadowModelWarning").textContent = "The core dashboard is still updating; research model API did not respond.";
