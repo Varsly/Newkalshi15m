@@ -43,6 +43,8 @@ let retryTimer = null;
 let subId = 1;
 let tickerSid = null;
 let orderbookSid = null;
+let cf5hzSid = null;
+let cf1hzSid = null;
 let lastOrderbookSeq = null;
 let orderbookNeedsSnapshot = true;
 let lastSnapshotRequestAt = 0;
@@ -843,18 +845,14 @@ function connect() {
             );
           }
 
-          if (
-            message.msg.channel === "ticker"
-          ) {
-            tickerSid = message.msg.sid;
-
-            console.log(
-              "TICKER SID:",
-              tickerSid
-            );
-          }
+          if (message.msg.channel === "ticker") { tickerSid = message.msg.sid; console.log("TICKER SID:", tickerSid); }
+          if (message.msg.channel === "cfbenchmarks_value_5hz") { cf5hzSid = message.msg.sid; console.log("CF 5HZ SUBSCRIBED:", cf5hzSid, "requested XRPUSD_RTI; requesting indexlist"); ws.send(JSON.stringify({ id: subId++, cmd: "update_subscription", params: { sid: cf5hzSid, action: "indexlist" } })); }
+          if (message.msg.channel === "cfbenchmarks_value") { cf1hzSid = message.msg.sid; console.log("CF 1HZ SUBSCRIBED:", cf1hzSid, "requested XRPUSD_RTI; requesting indexlist"); ws.send(JSON.stringify({ id: subId++, cmd: "update_subscription", params: { sid: cf1hzSid, action: "indexlist" } })); }
         }
 
+        if (message.type === "cfbenchmarks_value_5hz_indexlist" || message.type === "cfbenchmarks_value_indexlist") console.log("CF INDEXLIST RESPONSE:", JSON.stringify({ type: message.type, sid: message.sid, indexIds: data.index_ids || data.indexIds || null }));
+
+        if (message.type === "subscribed" && message.msg && (message.msg.channel === "cfbenchmarks_value_5hz" || message.msg.channel === "cfbenchmarks_value")) console.log("CF SUBSCRIPTION ACK:", JSON.stringify({ channel: message.msg.channel, sid: message.msg.sid, indexIds: message.msg.index_ids || message.msg.indexIds || null }));
 
         // WEBSOCKET ERRORS
 
@@ -888,7 +886,7 @@ function connect() {
             cf.price ?? cf.cfbenchmarks_value ?? cf.data?.value ?? cf.data?.price;
           const rawTimestamp = data.source_ts_ms ?? data.timestamp_ms ?? data.ts_ms ??
             data.timestamp ?? data.received_at ?? cf.source_ts_ms ?? cf.timestamp_ms ??
-            cf.ts_ms ?? cf.time ?? cf.timestamp ?? Date.now();
+            cf.ts_ms ?? cf.time ?? cf.timestamp;
           let sourceTimestamp = typeof rawTimestamp === "string" &&
             !/^\d+(\.\d+)?$/.test(rawTimestamp) ? Date.parse(rawTimestamp) : Number(rawTimestamp);
           if (Number.isFinite(sourceTimestamp) && sourceTimestamp > 0 && sourceTimestamp < 1e12) sourceTimestamp *= 1000;
@@ -898,6 +896,7 @@ function connect() {
           indexDiagnostics.lastRawIndexValue = value ?? null;
           indexDiagnostics.lastRawTimestamp = rawTimestamp ?? null;
           indexDiagnostics.lastRawPayloadKeys = Object.keys(cf || {}).slice(0, 30);
+          if (indexDiagnostics.validIndexTickCount === 0) console.log("CF INDEX RAW:", JSON.stringify({ type: message.type, sid: message.sid, seq: message.seq, payloadKeys: Object.keys(data || {}).slice(0, 30), indexId, value, rawTimestamp }));
           let reject = null;
           if (indexId && indexId !== "XRPUSD_RTI") reject = "unexpected-index-id";
           else if (!Number.isFinite(Number(value)) || Number(value) <= 0) reject = "missing-or-invalid-price-field";
