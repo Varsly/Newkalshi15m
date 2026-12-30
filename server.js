@@ -193,12 +193,26 @@ function savePaperJournal() {
   }
 }
 function paperStats() {
-  const closed = paperJournal.trades.filter(t => t.status === "settled" || t.status === "closed");
+  // Headline performance excludes calibration and modeled/synthetic fills.
+  // Those records remain in the journal for auditability.
+  const allClosed = paperJournal.trades.filter(t => t.status === "settled" || t.status === "closed");
+  const excludedFromPerformance = allClosed.filter(t => t.calibrationMode || t.modeledFill).length;
+  const closed = allClosed.filter(t => !t.calibrationMode && !t.modeledFill);
   const wins = closed.filter(t => t.pnl > 0).length;
   const losses = closed.filter(t => t.pnl < 0).length;
   const pnl = closed.reduce((sum, t) => sum + Number(t.pnl || 0), 0);
   const strategyBreakdown = ["conservative","balanced","aggressive"].map(id => { const rows=closed.filter(t=>t.strategyId===id); const wins=rows.filter(t=>t.pnl>0).length; return { id, trades:paperJournal.trades.filter(t=>t.strategyId===id).length, settled:rows.length, wins, losses:rows.filter(t=>t.pnl<0).length, winRate:rows.length?wins/rows.length*100:null, netPnl:Number(rows.reduce((sum,t)=>sum+Number(t.pnl||0),0).toFixed(4)) }; });
-  let equity=0, peak=0, maxDrawdown=0; for (const t of closed.sort((a,b)=>Date.parse(a.settledAt)-Date.parse(b.settledAt))) { equity+=Number(t.pnl||0); peak=Math.max(peak,equity); maxDrawdown=Math.max(maxDrawdown,peak-equity); }
+  let equity=0, peak=0, maxDrawdown=0;
+  const chronological = [...closed].sort((a,b) => {
+    const atA = Date.parse(a.settledAt || a.exitAt || a.enteredAt || "");
+    const atB = Date.parse(b.settledAt || b.exitAt || b.enteredAt || "");
+    return (Number.isFinite(atA) ? atA : 0) - (Number.isFinite(atB) ? atB : 0);
+  });
+  for (const t of chronological) {
+    equity += Number(t.pnl || 0);
+    peak = Math.max(peak, equity);
+    maxDrawdown = Math.max(maxDrawdown, peak - equity);
+  }
   const daily = {};
   for (const trade of closed) {
     const day = (trade.settledAt || trade.enteredAt || "").slice(0, 10);
@@ -212,7 +226,9 @@ function paperStats() {
     strategy: "3-profile-momentum-v2", mode: "paper-only",
     total: paperJournal.trades.length,
     pending: paperJournal.trades.filter(t => t.status === "pending").length,
-    settled: closed.length, wins, losses,
+    settled: closed.filter(t => t.status === "settled").length,
+    closedEarly: closed.filter(t => t.status === "closed").length,
+    excludedFromPerformance, performanceSample: closed.length, wins, losses,
     winRate: closed.length ? wins / closed.length * 100 : null,
     grossPnl: Number(pnl.toFixed(4)),
     feeNote: "Net simulated P/L includes modeled 1¢ slippage and 2¢ fee per contract; market impact not modeled.",
@@ -226,12 +242,14 @@ function adaptiveLearning() {
   const profiles = ["conservative", "balanced", "aggressive"];
   const report = {};
   for (const id of profiles) {
-    const rows = paperJournal.trades.filter(t => t.strategyId === id && t.status === "settled" &&
-      !t.calibrationMode && (t.result === "yes" || t.result === "no"))
-      .sort((a,b) => Date.parse(a.settledAt || a.enteredAt) - Date.parse(b.settledAt || b.enteredAt))
+    const rows = paperJournal.trades.filter(t => t.strategyId === id &&
+      (t.status === "settled" || t.status === "closed") &&
+      !t.calibrationMode && !t.modeledFill && Number.isFinite(Number(t.pnl)))
+      .sort((a,b) => Date.parse(a.settledAt || a.exitAt || a.enteredAt) - Date.parse(b.settledAt || b.exitAt || b.enteredAt))
       .slice(-40);
-    const wins = rows.filter(t => t.side === t.result).length;
-    // Beta(5,5) prior pulls small samples toward 50%; recent 40 trades are the learning window.
+    // Learn from realized net profitability, including early exits, rather than
+    // counting every winning direction as a win regardless of entry price.
+    const wins = rows.filter(t => Number(t.pnl) > 0).length;
     const posteriorWinRate = (wins + 5) / (rows.length + 10);
     const ready = rows.length >= 12;
     // Poor evidence tightens required momentum; good evidence may loosen it modestly.
@@ -246,7 +264,7 @@ function adaptiveLearning() {
   }
   return { enabled: true, method: "settlement-feedback-v1", minimumSample: 12,
     window: "up to 40 most recent settled trades per profile", profiles: report,
-    note: "Only official Kalshi settlement results from non-calibration trades count. Small samples are shrunk toward 50%; thresholds are bounded ±20–25%. Paper-only; no automatic real-money orders." };
+    note: "Learning uses net-profitable completed trades (including early exits), excluding calibration and modeled fills. Small samples are shrunk toward 50%; thresholds are bounded ±20–25%. Paper-only; no automatic real-money orders." };
 }
 // PAPER POSITION EXIT MANAGER: uses current trusted Kalshi-derived bid, never sends live orders.
 function managePaperExits() {
@@ -320,14 +338,12 @@ function evaluatePaperEntry() {
     paperStatus.lastSignal = "Outside entry window"; reason("time-window", "seconds left=" + Math.round(remaining)); return;
   }
   const bookTrusted = !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync");
-  // Temporary calibration ramp: loosen thresholds until the first 3
-  // legitimate-or-explicitly-modeled paper entries are journaled, then
-  // automatically return to the normal profile thresholds below.
-  const calibrationMode = paperJournal.trades.length < 3;
+  // Calibration/synthetic entries are disabled while we collect a clean sample.
+  const calibrationMode = false;
   const profiles = [
-    { id:"conservative", label:"Conservative", one:calibrationMode ? 0.00025 : 0.0108, three:calibrationMode ? 0.0005 : 0.0225, gap:calibrationMode ? 0 : 0.000072, maxSpread:0.088 },
-    { id:"balanced", label:"Balanced", one:calibrationMode ? 0.00015 : 0.0030, three:calibrationMode ? 0.0003 : 0.0060, gap:calibrationMode ? 0 : 0.000025, maxSpread:0.180 },
-    { id:"aggressive", label:"Aggressive", one:calibrationMode ? 0.00005 : 0.0008, three:calibrationMode ? 0.0001 : 0.0015, gap:calibrationMode ? 0 : 0.000008, maxSpread:0.250 }
+    { id:"conservative", label:"Conservative", one:0.0108, three:0.0225, gap:0.000072, maxSpread:0.088 },
+    { id:"balanced", label:"Balanced", one:0.0030, three:0.0060, gap:0.000025, maxSpread:0.180 },
+    { id:"aggressive", label:"Aggressive", one:0.0008, three:0.0015, gap:0.000008, maxSpread:0.250 }
   ];
   const learning = adaptiveLearning();
   for (const profile of profiles) { const m = learning.profiles[profile.id].thresholdMultiplier; profile.one *= m; profile.three *= m; }
@@ -340,25 +356,25 @@ function evaluatePaperEntry() {
     const strikeGap = Math.abs(price - strike) / strike;
     if (price > strike && oneMin >= profile.one && threeMin >= profile.three && strikeGap >= profile.gap) side = "yes";
     if (price < strike && oneMin <= -profile.one && threeMin <= -profile.three && strikeGap >= profile.gap) side = "no";
-    // Calibration is deliberately a limited paper-only smoke test. If price
-    // is on one side of strike but momentum is mixed, use strike direction
-    // as the fallback signal; the trade is tagged calibrationMode in journal.
-    if (!side && calibrationMode && price !== strike) side = price > strike ? "yes" : "no";
+    // No fallback direction: entries require the configured momentum conditions.
     if (!side) continue;
     const liveAsk = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
     const liveBid = side === "yes" ? Number(latest.yesBid) : Number(latest.noBid);
     const quoteValid = Number.isFinite(liveAsk) && Number.isFinite(liveBid) &&
       liveAsk > 0.01 && liveAsk < 0.99 && liveBid > 0 && liveBid < liveAsk &&
       liveAsk - liveBid <= profile.maxSpread;
-    // In temporary calibration only, don't let a corrupted/crossed book
-    // completely starve the paper journal: use a transparent 50¢ synthetic
-    // contract price, not a claimed live fill. Normal mode remains book-gated.
-    if ((!bookTrusted || !quoteValid) && !calibrationMode) continue;
-    if (!bookTrusted && !calibrationMode) continue;
-    const modeledFill = !bookTrusted || !quoteValid;
+    // Only trusted, valid live-derived quotes may create simulated fills.
+    if (!bookTrusted || !quoteValid) continue;
+    const modeledFill = false;
     const slippage = 0.011, fee = 0.02;
-    const quotedEntry = quoteValid ? liveAsk : 0.50;
-    const entryPrice = Math.min(0.99, quotedEntry + slippage);
+    const quotedEntry = liveAsk;
+    const entryPrice = quotedEntry + slippage;
+    const allInEntryCost = entryPrice + fee;
+    // A YES/NO contract pays at most $1. Reject fills that consume the full payout.
+    if (allInEntryCost >= 1) {
+      reason("entry-cost-at-or-above-payout", "ask + slippage + fee=" + allInEntryCost.toFixed(4));
+      continue;
+    }
     const trade = {
       id:ticker + ":" + profile.id + ":" + Date.now(), ticker, side, contracts:1,
       strategyId:profile.id, strategy:profile.label + " · momentum-v2",
@@ -387,7 +403,8 @@ async function settlePaperTrades() {
       const body = await response.json();
       const market = body.market || body;
       const result = String(market.result || "").toLowerCase();
-      if (market.status !== "settled" || (result !== "yes" && result !== "no")) continue;
+      if (!["finalized", "settled"].includes(String(market.status || "").toLowerCase()) ||
+          (result !== "yes" && result !== "no")) continue;
       const won = trade.side === result;
       trade.result = result;
       trade.status = "settled";
@@ -408,7 +425,7 @@ async function settlePaperTrades() {
       if (!response.ok) continue;
       const body=await response.json(), market=body.market||body;
       const result=String(market.result||"").toLowerCase();
-      if (market.status==="settled" && (result==="yes"||result==="no")) {
+      if (["finalized","settled"].includes(String(market.status||"").toLowerCase()) && (result==="yes"||result==="no")) {
         for (const prediction of groqJournal.predictions) if (prediction.ticker===ticker && !prediction.result) {
           prediction.result=result; prediction.resolvedAt=new Date().toISOString();
         }
@@ -424,7 +441,8 @@ async function settlePaperTrades() {
       if (!response.ok) continue;
       const body = await response.json(), market = body.market || body;
       const result = String(market.result || "").toLowerCase();
-      if (market.status === "settled" && (result === "yes" || result === "no")) {
+      if (["finalized", "settled"].includes(String(market.status || "").toLowerCase()) &&
+          (result === "yes" || result === "no")) {
         for (const prediction of predictionJournal.predictions) {
           if (prediction.ticker === ticker && !prediction.result) {
             prediction.result = result;
@@ -1224,17 +1242,24 @@ async function runGroqPaperDecision() {
       else if(!bookTrusted || !Number.isFinite(secondsToClose) || secondsToClose<90 || secondsToClose>840) forecast.tradeStatus="No trade: untrusted book or outside entry window";
       else if(!(ask>0.02 && ask<0.95 && bid>0 && bid<ask && ask-bid<=0.12)) forecast.tradeStatus="No trade: invalid quote or spread too wide";
       else {
-        const entryPrice=Math.min(0.99,ask+0.011), fee=0.02;
+        const slippage=0.011, fee=0.02;
+        const entryPrice=ask+slippage;
+        const allInEntryCost=entryPrice+fee;
+        const estimatedWinProbability=side==="yes" ? probability/100 : 1-probability/100;
+        if (allInEntryCost>=1) forecast.tradeStatus="No trade: modeled entry cost plus fee reaches $1 maximum payout";
+        else if (estimatedWinProbability<=allInEntryCost) forecast.tradeStatus="No trade: model probability does not exceed all-in entry cost";
+        else {
         const trade={id:ticker+":groq-ai:"+Date.now(),ticker,side,contracts:1,strategyId:"groq-ai",strategy:"Groq GPT-OSS 120B",
           aiConfidence:confidence,aiRationale:forecast.rationale,entryPrice:Number(entryPrice.toFixed(4)),quotedAsk:Number(ask.toFixed(4)),
-          riskAdjustmentPct:10,calibrationMode:false,modeledFill:false,slippage:0.011,fee,enteredAt:forecast.createdAt,
+          riskAdjustmentPct:10,calibrationMode:false,modeledFill:false,slippage,fee,enteredAt:forecast.createdAt,
           benchmarkAtEntry:price,strike,fillSource:"trusted-kalshi-orderbook-ask+1.1c-slippage",bookTrustedAtEntry:true,
           secondsToCloseAtEntry:Math.round(secondsToClose),status:"pending",pnl:null,grossPnl:null,result:null,
           lifecycle:[{stage:"signal",at:forecast.createdAt,detail:"Groq "+direction+" · "+confidence+"% subjective confidence"},
             {stage:"entry",at:forecast.createdAt,detail:"Paper simulated ask fill + 1.1¢ slippage and 2¢ fee"}]};
         paperJournal.trades.push(trade); paperJournal.trades=paperJournal.trades.slice(-5000); savePaperJournal();
         forecast.tradeStatus="PAPER TRADE OPENED: "+direction+" · 1 contract · "+confidence+"% confidence";
-        console.log("GROQ PAPER ENTRY:",JSON.stringify({ticker,side,confidence,entryPrice}));
+        console.log("GROQ PAPER ENTRY:",JSON.stringify({ticker,side,confidence,entryPrice,estimatedWinProbability,allInEntryCost}));
+        }
       }
     } else forecast.tradeStatus=direction==="NEUTRAL"?"No trade: Groq selected NEUTRAL":"No trade: confidence below "+GROQ_MIN_CONFIDENCE+"%";
     groqJournal.predictions.push(forecast);
