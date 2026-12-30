@@ -356,9 +356,7 @@ function signedHeaders(pathToSign) {
   }
 
   const keyText = process.env.KALSHI_PRIVATE_KEY
-    ? process.env.KALSHI_PRIVATE_KEY.replace(/\
-/g, "
-")
+    ? process.env.KALSHI_PRIVATE_KEY.replace(/\\n/g, "\n")
     : fs.readFileSync(KEY_PATH, "utf8");
 
   const privateKey = crypto.createPrivateKey(keyText);
