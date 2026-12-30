@@ -284,6 +284,7 @@ h1 {
     <div class="paper-stat"><div class="label">Directional accuracy</div><div class="value" id="forecastAccuracy">--</div></div>
   </div>
   <div class="subtitle" id="forecastBrier" style="margin-top:10px">Brier score: awaiting settled outcomes</div>
+  <div class="subtitle" id="forecastTiers" style="margin-top:8px">Confidence tiers: awaiting settled forecasts</div>
   <div class="subtitle" id="forecastNote" style="margin-top:8px">Predictions are logged periodically and scored against official Kalshi settlement. Accuracy needs a meaningful sample; this is not a calibrated probability or guaranteed edge.</div>
 </div>
 
@@ -969,6 +970,8 @@ async function updateForecastStats() {
     $("forecastResolved").textContent = stats.resolved;
     $("forecastAccuracy").textContent = stats.directionalAccuracy === null ? "--" : stats.directionalAccuracy.toFixed(1) + "%";
     $("forecastBrier").textContent = "Brier score: " + (stats.brierScore === null ? "awaiting outcomes" : stats.brierScore.toFixed(4) + " (lower is better; 0 perfect, 0.25 baseline for 50/50)");
+    const tiers = stats.confidenceTiers || [];
+    $("forecastTiers").textContent = "Observed accuracy by model confidence: " + (tiers.length ? tiers.map(t => t.label + " · " + (t.accuracy === null ? "—" : t.accuracy.toFixed(1) + "%") + " (" + t.samples + ")").join(" | ") : "awaiting settled forecasts") + ". These are historical results, not calibrated odds.";
     $("forecastNote").textContent = stats.note + " Results are subject to small-sample noise and free-tier journal loss.";
   } catch (error) { $("forecastNote").textContent = "Scorecard: " + error.message; }
 }
