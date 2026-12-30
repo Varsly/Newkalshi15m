@@ -398,15 +398,20 @@ function evaluatePaperEntry() {
     return point ? (price / point.price - 1) * 100 : null;
   };
   const oneMin = baseline(60), threeMin = baseline(180);
-  paperStatus.lastSignal = "Research strategies evaluating live tick";
-  if (oneMin === null || threeMin === null) {
-    paperStatus.lastSignal = "Warming up 1m / 3m history";
-    reason("warming-history", "waiting for 3 minutes of timestamped XRP ticks"); return;
+  paperStatus.lastSignal = "Research strategies evaluating live 1m tick signal";
+  // Entry window: allow the 1-minute signal from market minute 1 through
+  // minute 13 of a 15-minute contract (2 minutes remaining at cutoff).
+  // This intentionally does not require a 3-minute baseline; keep that value
+  // as optional audit telemetry when available, not as a startup blocker.
+  if (oneMin === null) {
+    paperStatus.lastSignal = "Warming up 1m history";
+    reason("warming-history", "waiting for 60 seconds of timestamped XRP ticks"); return;
   }
   const closeAt = latest.marketCloseTime ? Date.parse(latest.marketCloseTime) : NaN;
   const remaining = Number.isFinite(closeAt) ? (closeAt - Date.now()) / 1000 : NaN;
-  if (!Number.isFinite(remaining) || remaining < 30 || remaining > 870) {
-    paperStatus.lastSignal = "Outside entry window"; reason("time-window", "seconds left=" + Math.round(remaining)); return;
+  if (!Number.isFinite(remaining) || remaining < 120 || remaining > 840) {
+    paperStatus.lastSignal = "Outside 1m entry window · trade allowed from minute 1 through minute 13";
+    reason("time-window", "seconds left=" + Math.round(remaining) + "; allowed 120-840"); return;
   }
   const bookTrusted = !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync");
   // Calibration/synthetic entries are disabled while we collect a clean sample.
@@ -425,8 +430,8 @@ function evaluatePaperEntry() {
     evaluated++;
     let side = null;
     const strikeGap = Math.abs(price - strike) / strike;
-    if (price > strike && oneMin >= profile.one && threeMin >= profile.three && strikeGap >= profile.gap) side = "yes";
-    if (price < strike && oneMin <= -profile.one && threeMin <= -profile.three && strikeGap >= profile.gap) side = "no";
+    if (price > strike && oneMin >= profile.one && strikeGap >= profile.gap) side = "yes";
+    if (price < strike && oneMin <= -profile.one && strikeGap >= profile.gap) side = "no";
     // No fallback direction: entries require the configured momentum conditions.
     if (!side) continue;
     const liveAsk = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
@@ -448,13 +453,13 @@ function evaluatePaperEntry() {
     }
     const trade = {
       id:ticker + ":" + profile.id + ":" + Date.now(), ticker, side, contracts:1,
-      strategyId:profile.id, strategy:profile.label + " · momentum-v2",
+      strategyId:profile.id, strategy:profile.label + " · 1m momentum-v3",
       entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(quotedEntry.toFixed(4)), riskAdjustmentPct:10, calibrationMode, modeledFill,
       slippage, fee, enteredAt:new Date().toISOString(), benchmarkAtEntry:price, strike,
       fillSource:modeledFill ? "calibration-synthetic-50c+slippage" : "kalshi-derived-ask+1c-slippage", bookTrustedAtEntry:bookTrusted,
-      oneMinChangePct:Number(oneMin.toFixed(5)), threeMinChangePct:Number(threeMin.toFixed(5)),
+      oneMinChangePct:Number(oneMin.toFixed(5)), threeMinChangePct:threeMin === null ? null : Number(threeMin.toFixed(5)),
       secondsToCloseAtEntry:Math.round(remaining), status:"pending", pnl:null, grossPnl:null, result:null,
-      lifecycle:[{stage:"signal",at:new Date().toISOString(),detail:side.toUpperCase()+" · "+profile.label},
+      lifecycle:[{stage:"signal",at:new Date().toISOString(),detail:side.toUpperCase()+" · "+profile.label+" · 1m signal"},
         {stage:"entry",at:new Date().toISOString(),detail:modeledFill ? "Calibration-mode synthetic 50¢ fill + 1.1¢ slippage; fee 2¢ (not live quote)" : "Simulated ask fill + 1.1¢ slippage; fee 2¢"}]
     };
     paperJournal.trades.push(trade); paperJournal.trades = paperJournal.trades.slice(-5000);
