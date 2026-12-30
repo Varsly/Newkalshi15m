@@ -219,9 +219,9 @@ function evaluatePaperEntry() {
   }
   const bookTrusted = !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync");
   const profiles = [
-    { id:"conservative", label:"Conservative", one:0.012, five:0.025, gap:0.00008, maxSpread:0.08 },
-    { id:"balanced", label:"Balanced", one:0.005, five:0.01, gap:0.00004, maxSpread:0.12 },
-    { id:"aggressive", label:"Aggressive", one:0.002, five:0.004, gap:0.00002, maxSpread:0.15 }
+    { id:"conservative", label:"Conservative", one:0.0108, five:0.0225, gap:0.000072, maxSpread:0.088 },
+    { id:"balanced", label:"Balanced", one:0.0045, five:0.009, gap:0.000036, maxSpread:0.132 },
+    { id:"aggressive", label:"Aggressive", one:0.0018, five:0.0036, gap:0.000018, maxSpread:0.165 }
   ];
   let entered = 0, evaluated = 0;
   for (const profile of profiles) {
@@ -240,18 +240,18 @@ function evaluatePaperEntry() {
         liveAsk - liveBid > profile.maxSpread) continue;
     // Conservative execution assumptions: cross at the current ask, then add 1¢
     // simulated slippage and 2¢ fee per contract. Never fill on a bad book.
-    const slippage = 0.01, fee = 0.02;
+    const slippage = 0.011, fee = 0.02;
     const entryPrice = Math.min(0.99, liveAsk + slippage);
     const trade = {
       id:ticker + ":" + profile.id + ":" + Date.now(), ticker, side, contracts:1,
       strategyId:profile.id, strategy:profile.label + " · momentum-v2",
-      entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(liveAsk.toFixed(4)),
+      entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(liveAsk.toFixed(4)), riskAdjustmentPct:10,
       slippage, fee, enteredAt:new Date().toISOString(), benchmarkAtEntry:price, strike,
       fillSource:"kalshi-derived-ask+1c-slippage", bookTrustedAtEntry:bookTrusted,
       oneMinChangePct:Number(oneMin.toFixed(5)), fiveMinChangePct:Number(fiveMin.toFixed(5)),
       secondsToCloseAtEntry:Math.round(remaining), status:"pending", pnl:null, grossPnl:null, result:null,
       lifecycle:[{stage:"signal",at:new Date().toISOString(),detail:side.toUpperCase()+" · "+profile.label},
-        {stage:"entry",at:new Date().toISOString(),detail:"Simulated ask fill + 1¢ slippage; fee 2¢"}]
+        {stage:"entry",at:new Date().toISOString(),detail:"Simulated ask fill + 1.1¢ slippage; fee 2¢"}]
     };
     paperJournal.trades.push(trade); paperJournal.trades = paperJournal.trades.slice(-5000);
     savePaperJournal(); paperStatus.entries++; paperStatus.lastEntryAt=trade.enteredAt; entered++;
