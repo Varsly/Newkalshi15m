@@ -122,11 +122,21 @@ function predictionStats() {
     const wins = samples.filter(p => p.side === p.result).length;
     return { label: tier.label, samples: samples.length, accuracy: samples.length ? wins / samples.length * 100 : null };
   });
+  // Only expose a conservative empirical adjustment after a meaningful sample.
+  // Until then, keep the raw model unchanged; avoid "learning" from a handful of wins.
+  const eligible = resolved.length >= 30;
+  const adaptive = eligible ? tiers.map(t => {
+    const minSamples = 20;
+    return { ...t, eligible: t.samples >= minSamples,
+      suggestedConfidence: t.samples >= minSamples && t.accuracy !== null
+        ? Math.max(50, Math.min(85, 50 + (t.accuracy - 50) * 0.5)) : null };
+  }) : tiers.map(t => ({ ...t, eligible: false, suggestedConfidence: null }));
   return { total: predictionJournal.predictions.length, resolved: resolved.length,
     pending: predictionJournal.predictions.filter(p => !p.result).length,
     correct, directionalAccuracy: resolved.length ? correct / resolved.length * 100 : null,
-    brierScore: brier, confidenceTiers: tiers,
-    note: "Experimental forecast log; accuracy and Brier score are descriptive, not proof of a trading edge. Journal is ephemeral on Render free tier." };
+    brierScore: brier, confidenceTiers: tiers, adaptiveCalibration: adaptive,
+    adaptiveReady: eligible,
+    note: "Historical outcomes can suggest conservative confidence adjustments only after 30 resolved samples overall and 20 per confidence tier. Not proof of edge; journal may be lost on Render free tier." };
 }
 
 let paperJournal = { trades: [], updatedAt: null };
