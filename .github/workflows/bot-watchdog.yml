@@ -1,0 +1,74 @@
+name: XRP Bot Watchdog
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check live dashboard APIs
+        id: health
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://newkalshi15m.onrender.com"
+          STATUS="$(curl --fail --silent --show-error --max-time 25 "$BASE/api/status")"
+          PAPER="$(curl --fail --silent --show-error --max-time 25 "$BASE/api/paper-status")"
+          STATS="$(curl --fail --silent --show-error --max-time 25 "$BASE/api/paper-stats")"
+          echo "$STATUS" | jq -e 'type == "object"' >/dev/null
+          echo "$PAPER" | jq -e 'type == "object"' >/dev/null
+          echo "$STATS" | jq -e 'type == "object"' >/dev/null
+
+          CONNECTED="$(echo "$STATUS" | jq -r '.connected // false')"
+          PRICE="$(echo "$STATUS" | jq -r '.cfPrice // empty')"
+          PRICE_TS="$(echo "$STATUS" | jq -r '.cfTimestamp // empty')"
+          TICKER="$(echo "$STATUS" | jq -r '.marketTicker // empty')"
+          STRIKE="$(echo "$STATUS" | jq -r '.strike // empty')"
+          BOOK="$(echo "$PAPER" | jq -r '.bookTrusted // false')"
+          NOW_MS="$(date +%s%3N)"
+          AGE_MS=999999999
+          if [[ "$PRICE_TS" =~ ^[0-9]+$ ]]; then AGE_MS=$((NOW_MS-PRICE_TS)); fi
+
+          FAILS=()
+          [[ "$CONNECTED" == "true" ]] || FAILS+=("Kalshi websocket reports disconnected")
+          [[ -n "$PRICE" && "$PRICE" != "null" ]] || FAILS+=("XRP price is missing")
+          (( AGE_MS < 90000 )) || FAILS+=("XRP price tick is stale (age=${AGE_MS}ms)")
+          [[ -n "$TICKER" && "$TICKER" != "null" ]] || FAILS+=("Active Kalshi ticker missing")
+          [[ -n "$STRIKE" && "$STRIKE" != "null" ]] || FAILS+=("Kalshi strike missing")
+
+          echo "Price: $PRICE | age ms: $AGE_MS | ticker: $TICKER | strike: $STRIKE | book trusted: $BOOK"
+          echo "paper_status<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$PAPER" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+          echo "stats<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$STATS" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+          if (( ${#FAILS[@]} > 0 )); then
+            printf '%s\n' "${FAILS[@]}" > /tmp/health-failures.txt
+            echo "healthy=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "healthy=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update one incident issue
+        if: failure() && steps.health.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TITLE="[Watchdog] XRP/Kalshi bot health check failing"
+          BODY="Automated watchdog detected a live health issue at https://newkalshi15m.onrender.com.\n\nFailures:\n$(cat /tmp/health-failures.txt 2>/dev/null || echo 'API response or JSON validation failed.')\n\nPaper status: ${{ steps.health.outputs.paper_status }}\nStats: ${{ steps.health.outputs.stats }}\n\nThis issue is evidence/alerting only; no real-money trading is enabled. Investigate, test, and verify any repair before deployment."
+          EXISTING="$(gh issue list --state open --search "$TITLE" --json number --jq '.[0].number // empty')"
+          if [[ -n "$EXISTING" ]]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
