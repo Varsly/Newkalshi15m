@@ -572,6 +572,10 @@ function acceptLiveChartSnapshot(data) {
       while (history.length && sampleTime - history[0].time > 600000) history.shift();
     }
   }
+  // The compact quick-view hides the detailed analytics card, so its normal
+  // update loop never runs. Refresh the visible tick-trend card directly from
+  // each live benchmark snapshot instead of depending on hidden-panel polling.
+  if (typeof updateTrendIndicator === "function") updateTrendIndicator();
   updateLiveChartFreshness();
   drawLivePriceChart();
 }
