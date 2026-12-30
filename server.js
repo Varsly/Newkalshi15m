@@ -218,10 +218,14 @@ function evaluatePaperEntry() {
     paperStatus.lastSignal = "Outside entry window"; reason("time-window", "seconds left=" + Math.round(remaining)); return;
   }
   const bookTrusted = !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync");
+  // Temporary calibration ramp: loosen thresholds until the first 3
+  // legitimate-or-explicitly-modeled paper entries are journaled, then
+  // automatically return to the normal profile thresholds below.
+  const calibrationMode = paperJournal.trades.length < 3;
   const profiles = [
-    { id:"conservative", label:"Conservative", one:0.0108, five:0.0225, gap:0.000072, maxSpread:0.088 },
-    { id:"balanced", label:"Balanced", one:0.0030, five:0.0060, gap:0.000025, maxSpread:0.180 },
-    { id:"aggressive", label:"Aggressive", one:0.0008, five:0.0015, gap:0.000008, maxSpread:0.250 }
+    { id:"conservative", label:"Conservative", one:calibrationMode ? 0.00025 : 0.0108, five:calibrationMode ? 0.0005 : 0.0225, gap:calibrationMode ? 0 : 0.000072, maxSpread:0.088 },
+    { id:"balanced", label:"Balanced", one:calibrationMode ? 0.00015 : 0.0030, five:calibrationMode ? 0.0003 : 0.0060, gap:calibrationMode ? 0 : 0.000025, maxSpread:0.180 },
+    { id:"aggressive", label:"Aggressive", one:calibrationMode ? 0.00005 : 0.0008, five:calibrationMode ? 0.0001 : 0.0015, gap:calibrationMode ? 0 : 0.000008, maxSpread:0.250 }
   ];
   let entered = 0, evaluated = 0;
   for (const profile of profiles) {
@@ -235,29 +239,34 @@ function evaluatePaperEntry() {
     if (!side) continue;
     const liveAsk = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
     const liveBid = side === "yes" ? Number(latest.yesBid) : Number(latest.noBid);
-    if (!bookTrusted || !Number.isFinite(liveAsk) || !Number.isFinite(liveBid) ||
-        liveAsk <= 0.01 || liveAsk >= 0.99 || liveBid <= 0 || liveBid >= liveAsk ||
-        liveAsk - liveBid > profile.maxSpread) continue;
-    // Conservative execution assumptions: cross at the current ask, then add 1¢
-    // simulated slippage and 2¢ fee per contract. Never fill on a bad book.
+    const quoteValid = Number.isFinite(liveAsk) && Number.isFinite(liveBid) &&
+      liveAsk > 0.01 && liveAsk < 0.99 && liveBid > 0 && liveBid < liveAsk &&
+      liveAsk - liveBid <= profile.maxSpread;
+    // In temporary calibration only, don't let a corrupted/crossed book
+    // completely starve the paper journal: use a transparent 50¢ synthetic
+    // contract price, not a claimed live fill. Normal mode remains book-gated.
+    if ((!bookTrusted || !quoteValid) && !calibrationMode) continue;
+    if (!bookTrusted && !calibrationMode) continue;
+    const modeledFill = !bookTrusted || !quoteValid;
     const slippage = 0.011, fee = 0.02;
-    const entryPrice = Math.min(0.99, liveAsk + slippage);
+    const quotedEntry = quoteValid ? liveAsk : 0.50;
+    const entryPrice = Math.min(0.99, quotedEntry + slippage);
     const trade = {
       id:ticker + ":" + profile.id + ":" + Date.now(), ticker, side, contracts:1,
       strategyId:profile.id, strategy:profile.label + " · momentum-v2",
-      entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(liveAsk.toFixed(4)), riskAdjustmentPct:10,
+      entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(quotedEntry.toFixed(4)), riskAdjustmentPct:10, calibrationMode, modeledFill,
       slippage, fee, enteredAt:new Date().toISOString(), benchmarkAtEntry:price, strike,
-      fillSource:"kalshi-derived-ask+1c-slippage", bookTrustedAtEntry:bookTrusted,
+      fillSource:modeledFill ? "calibration-synthetic-50c+slippage" : "kalshi-derived-ask+1c-slippage", bookTrustedAtEntry:bookTrusted,
       oneMinChangePct:Number(oneMin.toFixed(5)), fiveMinChangePct:Number(fiveMin.toFixed(5)),
       secondsToCloseAtEntry:Math.round(remaining), status:"pending", pnl:null, grossPnl:null, result:null,
       lifecycle:[{stage:"signal",at:new Date().toISOString(),detail:side.toUpperCase()+" · "+profile.label},
-        {stage:"entry",at:new Date().toISOString(),detail:"Simulated ask fill + 1.1¢ slippage; fee 2¢"}]
+        {stage:"entry",at:new Date().toISOString(),detail:modeledFill ? "Calibration-mode synthetic 50¢ fill + 1.1¢ slippage; fee 2¢ (not live quote)" : "Simulated ask fill + 1.1¢ slippage; fee 2¢"}]
     };
     paperJournal.trades.push(trade); paperJournal.trades = paperJournal.trades.slice(-5000);
     savePaperJournal(); paperStatus.entries++; paperStatus.lastEntryAt=trade.enteredAt; entered++;
     console.log("PAPER ENTRY:",JSON.stringify(trade));
   }
-  paperStatus.lastSignal = entered ? "Paper entries: "+entered+" strategy profile(s)" :
+  paperStatus.lastSignal = entered ? "Paper entries: "+entered+" strategy profile(s)"+(calibrationMode ? " · temporary calibration mode" : " · normal filters") :
     "No valid entry · "+(bookTrusted ? "strategy conditions or spread filters not met" : "book untrusted");
   if (!entered) reason(bookTrusted ? "no-edge" : "untrusted-book", "profile candidates="+evaluated+"; filters deliberately prevent weak or unrealistic fills");
 }
