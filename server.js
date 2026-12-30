@@ -474,7 +474,23 @@ async function settlePaperTrades() {
       }
     } catch(error) { console.error("Groq forecast settlement check failed:",ticker,error.message); }
   }
-  // Resolve research-only shadow model forecasts against official Kalshi settlement.\n  const shadowUnresolved = [...new Set(shadowJournal.predictions.filter(p => !p.result).map(p => p.ticker))];\n  for (const ticker of shadowUnresolved) {\n    try {\n      const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(ticker));\n      if (!response.ok) continue;\n      const body = await response.json(), market = body.market || body;\n      const result = String(market.result || "").toLowerCase();\n      if (["finalized", "settled"].includes(String(market.status || "").toLowerCase()) && (result === "yes" || result === "no")) {\n        for (const prediction of shadowJournal.predictions) {\n          if (prediction.ticker === ticker && !prediction.result) { prediction.result = result; prediction.resolvedAt = new Date().toISOString(); }\n        }\n        saveShadowJournal();\n      }\n    } catch (error) { console.error("Shadow model settlement check failed:", ticker, error.message); }\n  }\n  // Resolve forecasts even if the paper trader did not enter that contract.
+  // Resolve research-only shadow model forecasts against official Kalshi settlement.
+  const shadowUnresolved = [...new Set(shadowJournal.predictions.filter(p => !p.result).map(p => p.ticker))];
+  for (const ticker of shadowUnresolved) {
+    try {
+      const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(ticker));
+      if (!response.ok) continue;
+      const body = await response.json(), market = body.market || body;
+      const result = String(market.result || "").toLowerCase();
+      if (["finalized", "settled"].includes(String(market.status || "").toLowerCase()) && (result === "yes" || result === "no")) {
+        for (const prediction of shadowJournal.predictions) {
+          if (prediction.ticker === ticker && !prediction.result) { prediction.result = result; prediction.resolvedAt = new Date().toISOString(); }
+        }
+        saveShadowJournal();
+      }
+    } catch (error) { console.error("Shadow model settlement check failed:", ticker, error.message); }
+  }
+  // Resolve forecasts even if the paper trader did not enter that contract.
   const unresolved = [...new Set(predictionJournal.predictions.filter(p => !p.result).map(p => p.ticker))];
   for (const ticker of unresolved) {
     try {
@@ -1357,7 +1373,13 @@ app.get("/api/paper-trades", (req, res) => {
   res.json({ trades: paperJournal.trades.slice(-100).reverse(), updatedAt: paperJournal.updatedAt });
 });
 
-// Research-only model lab: shadow forecasts are never connected to paper entry decisions.\napp.get("/api/shadow-models", (req, res) => {\n  res.set("Cache-Control", "no-store");\n  res.json(shadowModelStats());\n});\n\n// Prediction snapshots are logged by the browser, then scored against Kalshi settlement.
+// Research-only model lab: shadow forecasts are never connected to paper entry decisions.
+app.get("/api/shadow-models", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(shadowModelStats());
+});
+
+// Prediction snapshots are logged by the browser, then scored against Kalshi settlement.
 app.post("/api/predictions", express.json({ limit: "32kb" }), (req, res) => {
   const p = req.body || {};
   const probability = Number(p.yesProbability);
