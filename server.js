@@ -1172,7 +1172,43 @@ app.get("/api/groq-status", (req,res) => {
   const latestForecast = groqJournal.predictions[groqJournal.predictions.length-1] || null;
   res.json({ ...groqStatus, configured:!!process.env.GROQ_API_KEY, latestForecast });
 });
+
 app.get("/api/groq-stats", (req,res) => { res.set("Cache-Control","no-store"); res.json(groqStats()); });
+
+// Claude is a manual, free-chat auditor: this packet contains no credentials and
+// never gives Claude authority to change strategy or place orders.
+app.get("/api/claude-audit-packet", (req,res) => {
+  res.set("Cache-Control","no-store");
+  const safe = (row, keys) => Object.fromEntries(keys.filter(k => row && row[k] !== undefined)
+    .map(k => [k, row[k]]));
+  const packet = {
+    generatedAt: new Date().toISOString(),
+    scope: "XRP/Kalshi 15-minute PAPER-TRADING ONLY",
+    liveSnapshot: safe(latest, ["connected","cfPrice","cfTimestamp","marketTicker","yesBid","yesAsk","noBid","noAsk","strike","marketCloseTime","marketStatus","errors"]),
+    orderbookTrusted: !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync"),
+    paperStats: paperStats(),
+    adaptiveLearning: adaptiveLearning(),
+    groqStats: groqStats(),
+    groqForecasts: groqJournal.predictions.slice(-30).map(p => safe(p, ["ticker","createdAt","direction","yesProbability","confidence","tradeStatus","result","rationale","model"])),
+    experimentalForecasts: predictionJournal.predictions.slice(-30).map(p => safe(p, ["ticker","sampledAt","price","strike","yesProbability","side","result","model"])),
+    paperTrades: paperJournal.trades.slice(-30).map(t => safe(t, ["ticker","side","strategyId","entryPrice","enteredAt","status","pnl","result","settledAt","exitReason","calibrationMode","modeledFill","fillSource","oneMinChangePct","threeMinChangePct","secondsToCloseAtEntry"])),
+    tickHistory: paperHistory.slice(-120)
+  };
+  const prompt = [
+    "Act as an independent, skeptical code and quantitative-strategy auditor. Review the attached JSON packet for an XRP/Kalshi 15-minute PAPER-TRADING system.",
+    "Do not assume the bot has an edge. Look for data-quality problems, look-ahead bias, leakage, survivorship/sample-size problems, misleading accuracy, bad probability calibration, execution/fill assumptions, order-book integrity issues, and strategy overfitting.",
+    "Separate confirmed findings from hypotheses. Cite exact packet fields and values. Do not invent missing code or facts.",
+    "Return: (1) critical issues, (2) important issues, (3) statistical/measurement weaknesses, (4) recommended tests, (5) changes you would NOT make yet, and (6) an overall audit verdict.",
+    "Do not recommend real-money trading or issue trade instructions. This system must remain paper-only.",
+    "DATA PACKET:"
+  ].join("\\n") + "\\n" + JSON.stringify(packet, null, 2);
+  res.json({ generatedAt: packet.generatedAt, prompt, packetSummary: {
+    groqForecasts: packet.groqForecasts.length,
+    experimentalForecasts: packet.experimentalForecasts.length,
+    paperTrades: packet.paperTrades.length,
+    tickSamples: packet.tickHistory.length
+  }});
+});
 async function runGroqPaperDecision() {
   if (!process.env.GROQ_API_KEY) { groqStatus.status="Waiting for GROQ_API_KEY"; return; }
   if (groqBusy || Date.now()-groqLastAttemptAt < GROQ_INTERVAL_MS || Date.now() < groqBackoffUntil) return;
