@@ -317,9 +317,13 @@ function money(value, digits = 4) {
 }
 
 function quote(value) {
-  if (value === null || value === undefined) return "---";
+  if (value === null || value === undefined || value === "") return "---";
   const n = Number(value);
-  return Number.isFinite(n) ? n + "¢" : "---";
+  // Kalshi's dollars_fp quote fields are dollar probabilities:
+  // 0.084 means 8.4 cents, not 0.084 cents.
+  return Number.isFinite(n) && n >= 0 && n <= 1
+    ? (n * 100).toFixed(1) + "¢"
+    : "---";
 }
 
 async function update() {
@@ -623,7 +627,8 @@ function analyzeMarket() {
   const now = Date.now();
 
   if (ticker !== lastMarketTicker) {
-    history.length = 0;
+    // Keep benchmark history continuous across 15-minute market rollovers.
+    // The 1m/5m direction cards describe XRP itself, not a single contract.
     lastMarketTicker = ticker;
     lastPrediction = null;
   }
