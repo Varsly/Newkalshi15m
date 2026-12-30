@@ -1111,6 +1111,10 @@ function connect() {
             indexDiagnostics.lastValidIndexPrice = Number(value);
             latest.cfPrice = Number(value);
             latest.cfTimestamp = sourceTimestamp;
+            // Push each accepted benchmark update to connected dashboard clients.
+            // Without this, /live only sends its initial snapshot and the chart
+            // stays stuck at "waiting for ticks" despite a healthy server feed.
+            broadcast();
             evaluatePaperEntry();
           evaluateShadowModels();
           }
