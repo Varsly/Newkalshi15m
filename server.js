@@ -614,7 +614,7 @@ function updateOrderbookQuotes() {
   latest.yesAsk = bestNo === null ? null : 1 - bestNo;
   latest.noAsk = bestYes === null ? null : 1 - bestYes;
 
-  if (bestYes !== null && bestNo !== null && bestYes + bestNo > 1.001) {
+  if (bestYes !== null && bestNo !== null && bestYes + bestNo > 1.005) {
     const warning = "Order book crossed or out of sync";
     if (!latest.errors.includes(warning)) {
       latest.errors = [warning, ...latest.errors].slice(0, 4);
@@ -1326,3 +1326,14 @@ setInterval(settlePaperTrades, 15000);
 // START KALSHI CONNECTION
 
 connect();
+
+// Feed watchdog: a socket can stay OPEN while benchmark messages stop arriving.
+// Recycle stale sessions automatically so the dashboard doesn't sit in a false-live state.
+setInterval(() => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const lastTick = Number(latest.cfTimestamp || 0);
+  if (lastTick && Date.now() - lastTick > 30000) {
+    console.warn("FEED WATCHDOG: benchmark tick stale >30s; recycling Kalshi websocket");
+    try { ws.terminate(); } catch (_) {}
+  }
+}, 10000);
