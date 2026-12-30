@@ -205,112 +205,7 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
     <div class="quick-tile"><div class="label">Paper P/L</div><div class="value" id="quickPnl">$0.00</div></div>
     <div class="quick-tile"><div class="label">Kalshi / feed</div><div class="value yellow" id="quickFeed">Checking…</div></div>
   </div>
-  <div class="quick-tile" style="grid-column:1/-1"><div class="label">Independent Gemini analyst · advisory only</div><div class="value yellow" id="geminiDirection">NOT RUN</div><div class="subtitle" id="geminiDetail">Press to request a separate AI read of current XRP ticks, strike and Kalshi book. It does not control the bot.</div><button class="quick-action" id="geminiAsk" type="button">Ask Gemini analyst</button></div>
-  <div class="subtitle" id="quickActivity" style="margin-top:12px">Loading bot activity…</div>
-  <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
-</div>
-
-
-<div class="card">
-  <div class="label">Live XRP Benchmark Price</div>
-  <div class="price" id="price">$---.------</div>
-  <div class="subtitle" id="priceTime">Waiting for price feed...</div>
-</div>
-
-<div class="card">
-  <div class="label">Live XRP Price Chart · 5-minute window</div>
-  <div class="live-chart-wrap">
-    <div class="live-chart-meta"><span id="chartFeedStatus">Connecting live ticks...</span><span id="chartStrikeLabel">Strike: waiting</span></div>
-    <canvas id="livePriceChart" aria-label="Live XRP benchmark price chart with Kalshi strike reference"></canvas>
-  </div>
-  <div class="subtitle" style="margin-top:8px">Each new benchmark tick updates the line. Dashed line marks the active Kalshi strike.</div>
-</div>
-
-<div class="card">
-  <div class="label">Short-Term XRP Direction</div>
-  <div class="direction-grid" style="margin-top:14px">
-    <div class="direction-tile">
-      <div class="label">1-Minute Direction</div>
-      <div class="direction-value muted" id="oneMinDirection">WARMING UP</div>
-      <div class="subtitle" id="oneMinChange">Need 1 minute of live data</div>
-    </div>
-    <div class="direction-tile">
-      <div class="label">5-Minute Direction</div>
-      <div class="direction-value muted" id="fiveMinDirection">WARMING UP</div>
-      <div class="subtitle" id="fiveMinChange">Need 5 minutes of live data</div>
-    </div>
-  </div>
-  <div class="subtitle" id="trendContext" style="margin-top:12px">
-    Direction is based on benchmark price change, not a guaranteed market outcome.
-  </div>
-</div>
-
-
-<div class="card">
-  <div class="label">XRP Trend Direction · Live</div>
-  <div class="value yellow" id="trendDirectionNow">COLLECTING DATA</div>
-  <div class="subtitle" id="trendStrengthNow">Trend strength: waiting for history</div>
-  <div class="subtitle" id="trendEvidenceNow" style="margin-top:8px">EMA structure and 1m / 5m price movement will identify uptrend, downtrend, or sideways / transition.</div>
-</div>
-
-<div class="card">
-  <div class="label">Composite Direction Engine · v2 experimental</div>
-  <div class="value yellow" id="compositeSignal">COLLECTING DATA</div>
-  <div class="subtitle" id="compositeScore">Directional score: -- / 100 · Confidence: --</div>
-  <div class="subtitle" id="compositeFactors" style="margin-top:10px">Trend, momentum, acceleration, strike position, volatility and book confirmation will be combined here.</div>
-  <div class="subtitle" id="compositeCaveat" style="margin-top:8px">Evidence-weighted heuristic, not a calibrated win probability. Sit out when signals conflict or data is incomplete.</div>
-</div>
-<div class="grid">
-  <div class="card">
-    <div class="label">Market Strike</div>
-    <div class="value yellow" id="strike">---</div>
-    <div class="subtitle" id="strikeTime">Waiting for Kalshi strike feed...</div>
-  </div>
-
-  <div class="card">
-    <div class="label">Market Status</div>
-    <div class="value green" id="marketStatus">---</div>
-  </div>
-</div>
-
-<div class="card">
-  <div class="label">Kalshi Market</div>
-  <div class="value" id="ticker">Waiting...</div>
-
-  <div class="quotes">
-    <div class="quote">
-      <h3 class="green">YES</h3>
-      <p>Bid <strong id="yesBid">---</strong></p>
-      <p>Ask <strong id="yesAsk">---</strong></p>
-    </div>
-
-    <div class="quote">
-      <h3 class="red">NO</h3>
-      <p>Bid <strong id="noBid">---</strong></p>
-      <p>Ask <strong id="noAsk">---</strong></p>
-    </div>
-  </div>
-</div>
-
-<div class="card">
-  <div class="label">Server Feed</div>
-  <div class="value green" id="feedStatus">Initializing</div>
-  <div class="subtitle" id="lastUpdate">Waiting for server response...</div>
-  <div class="subtitle" id="errors"></div>
-</div>
-
-<div class="card">
-  <div class="label">Volatility & Reversal Watch · Live</div>
-  <div class="value yellow" id="volatilityState">WARMING UP</div>
-  <div class="subtitle" id="volatilityMetric">Need a stable 1-minute return sample</div>
-  <div class="subtitle" id="reversalEvidence" style="margin-top:8px">Will flag unusually fast movement, momentum fade, and potential reversal risk. Not a forecast by itself.</div>
-</div>
-
-<div class="card">
-  <div class="label">Forecast Scorecard · Experimental</div>
-  <div class="paper-stats">
-    <div class="paper-stat"><div class="label">Logged snapshots</div><div class="value" id="forecastLogged">0</div></div>
-    <div class="paper-stat"><div class="label">Resolved</div><div class="value" id="forecastResolved">0</div></div>
+      <div class="paper-stat"><div class="label">Resolved</div><div class="value" id="forecastResolved">0</div></div>
     <div class="paper-stat"><div class="label">Directional accuracy</div><div class="value" id="forecastAccuracy">--</div></div>
   </div>
   <div class="subtitle" id="forecastBrier" style="margin-top:10px">Brier score: awaiting settled outcomes</div>
@@ -1140,21 +1035,6 @@ async function updateQuickPanel() {
     $("quickActivity").textContent = error.message;
   }
 }
-async function askGeminiAnalyst() {
-  const button = $("geminiAsk"), direction = $("geminiDirection"), detail = $("geminiDetail");
-  button.disabled = true; button.textContent = "Analyzing…"; direction.textContent = "REQUESTING"; direction.className = "value yellow";
-  try {
-    const response = await fetch("/api/gemini-analyze", { method: "POST", cache: "no-store" });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Analyst unavailable");
-    const result = data.result;
-    direction.textContent = result.direction + " · " + result.confidence + "% confidence";
-    direction.className = "value " + (result.direction === "YES" ? "green" : result.direction === "NO" ? "red" : "yellow");
-    detail.textContent = result.alignment + " vs bot · " + result.rationale + (result.dataWarning ? " · Caution: " + result.dataWarning : "") + " · " + new Date(data.analyzedAt).toLocaleTimeString();
-  } catch (error) { direction.textContent = "UNAVAILABLE"; direction.className = "value yellow"; detail.textContent = error.message; }
-  finally { button.disabled = false; button.textContent = "Ask Gemini analyst"; }
-}
-$("geminiAsk").addEventListener("click", askGeminiAnalyst);
 $("detailsToggle").addEventListener("click", () => {
   const open = document.body.classList.toggle("show-details");
   $("detailsToggle").textContent = open ? "Hide detailed analytics" : "Show charts & detailed analytics";
