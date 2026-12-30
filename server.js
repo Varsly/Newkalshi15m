@@ -51,6 +51,7 @@ let lastOrderbookSeq = null;
 let orderbookNeedsSnapshot = true;
 let lastSnapshotRequestAt = 0;
 let crossedBookSince = null;
+let crossRecoveryTimer = null;
 let lastTrustedBookAt = null;
 let lastTrustedBookQuotes = null;
 const orderbookHealth = { status: "awaiting_snapshot", combinedBid: null, excess: null, crossDurationMs: 0, lastTrustedAt: null, lastSnapshotRequestAt: null, note: "Waiting for a synchronized Kalshi orderbook snapshot." };
@@ -725,9 +726,10 @@ function updateOrderbookQuotes() {
     if (!latest.errors.includes(warning)) latest.errors = [warning, ...latest.errors].slice(0, 4);
     // Give a single transient update 750ms to self-correct. Persistent crosses
     // trigger a rate-limited snapshot request. The trade gate stays closed throughout.
-    if (duration < 750) {
+    if (duration < 750 && !crossRecoveryTimer) {
       const observedSince = crossedBookSince;
-      setTimeout(() => {
+      crossRecoveryTimer = setTimeout(() => {
+        crossRecoveryTimer = null;
         if (crossedBookSince === observedSince && orderbookNeedsSnapshot) {
           orderbookHealth.status = "crossed_persistent";
           orderbookHealth.note = "Cross did not self-correct within 750ms; requesting a fresh snapshot.";
@@ -746,6 +748,7 @@ function updateOrderbookQuotes() {
     }
   } else if (assessment.status === "clean") {
     crossedBookSince = null;
+    if (crossRecoveryTimer) { clearTimeout(crossRecoveryTimer); crossRecoveryTimer = null; }
     orderbookHealth.status = "trusted";
     orderbookHealth.crossDurationMs = 0;
     orderbookHealth.lastTrustedAt = new Date(now).toISOString();
