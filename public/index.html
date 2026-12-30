@@ -217,6 +217,13 @@ h1 {
 
 
 <div class="card">
+  <div class="label">XRP Trend Direction · Live</div>
+  <div class="value yellow" id="trendDirectionNow">COLLECTING DATA</div>
+  <div class="subtitle" id="trendStrengthNow">Trend strength: waiting for history</div>
+  <div class="subtitle" id="trendEvidenceNow" style="margin-top:8px">EMA structure and 1m / 5m price movement will identify uptrend, downtrend, or sideways / transition.</div>
+</div>
+
+<div class="card">
   <div class="label">Composite Direction Engine · v2 experimental</div>
   <div class="value yellow" id="compositeSignal">COLLECTING DATA</div>
   <div class="subtitle" id="compositeScore">Directional score: -- / 100 · Confidence: --</div>
@@ -563,6 +570,51 @@ function updateHorizonCards() {
 }
 
 
+function updateTrendIndicator() {
+  const feed = latestFeedData;
+  const now = Date.now();
+  const fresh = Number(feed && feed.cfTimestamp);
+  const points = history.filter(p => now - p.time <= 300000 && p.price > 0);
+  const show = (label, strength, evidence, color) => {
+    $("trendDirectionNow").textContent = label;
+    $("trendDirectionNow").className = "value " + color;
+    $("trendStrengthNow").textContent = strength;
+    $("trendEvidenceNow").textContent = evidence;
+  };
+  if (!feed || !Number.isFinite(fresh) || now - fresh > 5000 || points.length < 30 || points[0].time > now - 240000) {
+    show("WARMING UP · UNKNOWN", "Trend strength: not enough fresh history", "Requires fresh benchmark ticks and about 4 minutes of data; avoids labeling a few noisy ticks as a trend.", "yellow");
+    return;
+  }
+  const closes = points.map(p => p.price);
+  const ema = period => {
+    const alpha = 2 / (period + 1);
+    let value = closes[0];
+    for (let i = 1; i < closes.length; i++) value = alpha * closes[i] + (1 - alpha) * value;
+    return value;
+  };
+  const ema9 = ema(9), ema21 = ema(21), price = Number(feed.cfPrice);
+  const past = seconds => {
+    const target = fresh - seconds * 1000;
+    for (let i = points.length - 1; i >= 0; i--) if (points[i].time <= target) return points[i].price;
+    return null;
+  };
+  const p60 = past(60), p300 = past(300);
+  if (!p60 || !p300) {
+    show("WARMING UP · UNKNOWN", "Trend strength: waiting on 1m / 5m baselines", "Need complete time-window comparisons before classifying trend.", "yellow");
+    return;
+  }
+  const change1m = (price / p60 - 1) * 100;
+  const change5m = (price / p300 - 1) * 100;
+  const emaGap = (ema9 / ema21 - 1) * 100;
+  const up = ema9 > ema21 && change1m > 0 && change5m > 0;
+  const down = ema9 < ema21 && change1m < 0 && change5m < 0;
+  const label = up ? "UPTREND" : down ? "DOWNTREND" : "SIDEWAYS / TRANSITION";
+  const color = up ? "green" : down ? "red" : "yellow";
+  const alignment = up || down ? "Trend structure and 1m / 5m movement aligned" : "EMA structure and 1m / 5m movement mixed or flat";
+  const strength = Math.min(100, Math.round(Math.abs(emaGap) * 150 + Math.abs(change1m) * 20 + Math.abs(change5m) * 8));
+  show(label, "Trend strength: " + strength + "/100 · EMA9/21 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%", alignment + " · 1m " + (change1m >= 0 ? "+" : "") + change1m.toFixed(4) + "% · 5m " + (change5m >= 0 ? "+" : "") + change5m.toFixed(4) + "%", color);
+}
+
 function updateCompositeEngine() {
   const feed = latestFeedData;
   const now = Date.now();
@@ -718,6 +770,7 @@ function analyzeMarket() {
   }
   while (history.length && sourceTime - history[0].time > 600000) history.shift();
   updateHorizonCards();
+  updateTrendIndicator();
   updateCompositeEngine();
 
   const getChange = seconds => {
