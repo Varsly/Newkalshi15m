@@ -1209,7 +1209,9 @@ async function runGroqPaperDecision() {
   const closeAt=Date.parse(latest.marketCloseTime), secondsToClose=Number.isFinite(closeAt)?(closeAt-Date.now())/1000:null;
   const snapshot={ticker,xrpIndexPrice:price,strike,secondsToClose,
     orderbook:bookTrusted?{yesBid:latest.yesBid,yesAsk:latest.yesAsk,noBid:latest.noBid,noAsk:latest.noAsk}:null,
-    orderbookTrusted:bookTrusted,recentTicks:paperHistory.slice(-60).map(p=>({time:p.time,price:p.price})),
+    orderbookTrusted:bookTrusted,
+    // Supply a true 60-second window (capped at 360 samples), not merely 60 ticks.
+    recentTicks:paperHistory.filter(p=>p.time>=Date.now()-60000).slice(-360).map(p=>({time:p.time,price:p.price})),
     mainBotSignal:paperStatus.lastSignal,
     instruction:"You are the autonomous head paper trader. Decide whether XRP index settles above the strike (YES), below it (NO), or edge unclear (NEUTRAL). Use only supplied data. Be conservative; do not invent missing data. Return JSON with yesProbability (0-100), direction (YES/NO/NEUTRAL), confidence (0-100 subjective), rationale (max 220 chars), dataWarning (max 140 chars). Confidence is not a calibrated probability. No guarantees."};
   groqBusy=true; groqLastAttemptAt=Date.now(); groqStatus={...groqStatus,status:"Groq analyzing live market",lastAttemptAt:new Date().toISOString(),lastError:null};
