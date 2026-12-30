@@ -725,6 +725,17 @@ function updateOrderbookQuotes() {
     if (!latest.errors.includes(warning)) latest.errors = [warning, ...latest.errors].slice(0, 4);
     // Give a single transient update 750ms to self-correct. Persistent crosses
     // trigger a rate-limited snapshot request. The trade gate stays closed throughout.
+    if (duration < 750) {
+      const observedSince = crossedBookSince;
+      setTimeout(() => {
+        if (crossedBookSince === observedSince && orderbookNeedsSnapshot) {
+          orderbookHealth.status = "crossed_persistent";
+          orderbookHealth.note = "Cross did not self-correct within 750ms; requesting a fresh snapshot.";
+          requestOrderbookSnapshot();
+          broadcast();
+        }
+      }, 800);
+    }
     if (duration >= 750) {
       requestOrderbookSnapshot();
       console.log("ORDERBOOK CROSS:", JSON.stringify({
