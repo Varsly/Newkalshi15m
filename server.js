@@ -175,7 +175,7 @@ function savePaperJournal() {
   }
 }
 function paperStats() {
-  const closed = paperJournal.trades.filter(t => t.status === "settled");
+  const closed = paperJournal.trades.filter(t => t.status === "settled" || t.status === "closed");
   const wins = closed.filter(t => t.pnl > 0).length;
   const losses = closed.filter(t => t.pnl < 0).length;
   const pnl = closed.reduce((sum, t) => sum + Number(t.pnl || 0), 0);
@@ -230,7 +230,40 @@ function adaptiveLearning() {
     window: "up to 40 most recent settled trades per profile", profiles: report,
     note: "Only official Kalshi settlement results from non-calibration trades count. Small samples are shrunk toward 50%; thresholds are bounded ±20–25%. Paper-only; no automatic real-money orders." };
 }
+// PAPER POSITION EXIT MANAGER: uses current trusted Kalshi-derived bid, never sends live orders.
+function managePaperExits() {
+  if (orderbookNeedsSnapshot || latest.errors.includes("Order book crossed or out of sync")) return;
+  const now = Date.now();
+  for (const trade of paperJournal.trades.filter(t => t.status === "pending")) {
+    const bid = Number(trade.side === "yes" ? latest.yesBid : latest.noBid);
+    if (!Number.isFinite(bid) || bid <= 0 || bid >= 1) continue;
+    const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime))
+      ? (Date.parse(latest.marketCloseTime) - now) / 1000 : NaN;
+    // Take profit at 90¢ bid, or protect capital if the live bid falls to 20¢.
+    // Avoid premature closing in the final 30 seconds; official settlement handles that.
+    if (!Number.isFinite(secondsLeft) || secondsLeft <= 30) continue;
+    const reason = bid >= 0.90 ? "take-profit-90c" : bid <= 0.20 ? "protective-stop-20c" : null;
+    if (!reason) continue;
+    const exitSlippage = 0.011, exitFee = 0.02;
+    const exitPrice = Math.max(0.01, bid - exitSlippage);
+    trade.status = "closed";
+    trade.exitAt = new Date().toISOString();
+    trade.exitBid = Number(bid.toFixed(4));
+    trade.exitPrice = Number(exitPrice.toFixed(4));
+    trade.exitSlippage = exitSlippage;
+    trade.exitFee = exitFee;
+    trade.exitReason = reason;
+    trade.grossPnl = Number((exitPrice - Number(trade.entryPrice)).toFixed(4));
+    trade.pnl = Number((trade.grossPnl - Number(trade.fee || 0) - exitFee).toFixed(4));
+    trade.lifecycle = [...(trade.lifecycle || []), { stage:"exit", at:trade.exitAt,
+      detail:"Paper close at live bid minus 1.1¢ exit slippage; 2¢ exit fee · " + reason }];
+    console.log("PAPER EXIT:", JSON.stringify({ ticker:trade.ticker, strategyId:trade.strategyId,
+      side:trade.side, bid, exitPrice, reason, pnl:trade.pnl }));
+    savePaperJournal();
+  }
+}
 function evaluatePaperEntry() {
+  managePaperExits();
   const price = Number(latest.cfPrice), strike = Number(latest.strike), time = Number(latest.cfTimestamp);
   if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(strike) || strike <= 0 || !Number.isFinite(time) || !latest.marketTicker) {
     const missing = !Number.isFinite(price) || price <= 0 ? "missing-or-invalid-index-price" :
@@ -1079,7 +1112,9 @@ app.get("/api/paper-status", (req, res) => {
     ...paperStatus,
     tradesRecorded: paperJournal.trades.length,
     strategies: ["conservative","balanced","aggressive"],
-    lifecycle: "signal→entry→official settlement",
+    lifecycle: "signal→entry→early paper exit or official settlement",
+    open: paperJournal.trades.filter(t => t.status === "pending").length,
+    closedEarly: paperJournal.trades.filter(t => t.status === "closed").length,
     pending: paperJournal.trades.filter(t => t.status === "pending").length,
     settled: paperJournal.trades.filter(t => t.status === "settled").length,
     historyPoints: paperHistory.length,
