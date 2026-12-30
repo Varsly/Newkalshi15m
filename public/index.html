@@ -193,8 +193,13 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
 </header>
 <div class="card" id="quickPanel">
   <div class="label">Bot quick overview</div>
-  <div class="top-trend-card"><div class="label">Tick-chart directional trend · live</div><div class="top-trend-row"><div id="topTickTrend" class="top-trend-signal yellow">COLLECTING TICKS</div><div id="topTickStrength" class="top-trend-strength">Strength --</div></div><div class="subtitle" id="topTickEvidence">Trend updates from incoming XRP benchmark ticks, EMA structure and short-term momentum.</div><div class="trend-meter"><div id="topTrendMeterFill"></div></div><div class="subtitle">Strength is a technical score, not a win probability. No signal can be guaranteed accurate.</div></div>
-
+  <div class="top-trend-card">
+    <div class="label">Tick-chart directional trend · live</div>
+    <div class="top-trend-row"><div id="topTickTrend" class="top-trend-signal yellow">COLLECTING TICKS</div><div id="topTickStrength" class="top-trend-strength">Strength --</div></div>
+    <div class="subtitle" id="topTickEvidence">Trend updates from incoming XRP benchmark ticks, EMA structure and short-term momentum.</div>
+    <div class="trend-meter"><div id="topTrendMeterFill"></div></div>
+    <div class="subtitle">Strength is a technical score, not a win probability. No signal can be guaranteed accurate.</div>
+  </div>
   <div class="quick-grid">
     <div class="quick-tile"><div class="label">Bot status</div><div class="value yellow" id="quickBot">Checking…</div></div>
     <div class="quick-tile"><div class="label">XRP price</div><div class="value green" id="quickPrice">---</div></div>
@@ -203,21 +208,29 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
     <div class="quick-tile"><div class="label">Open positions</div><div class="value" id="quickOpen">0</div></div>
     <div class="quick-tile"><div class="label">Win rate</div><div class="value" id="quickWin">--</div></div>
     <div class="quick-tile"><div class="label">Paper P/L</div><div class="value" id="quickPnl">$0.00</div></div>
-    <div class="quick-tile"><div class="label">Kalshi / feed</div><div class="value yellow" id="quickFeed">Checking…</div></div>
+    <div class="quick-tile"><div class="label">Kalshi / orderbook</div><div class="value yellow" id="quickFeed">Checking…</div></div>
   </div>
+  <div class="subtitle" id="quickActivity" style="margin-top:12px">Waiting for live bot activity…</div>
+  <div class="quick-tile" style="margin-top:14px">
+    <div class="label">Forecast scorecard · official settlement</div>
+    <div class="paper-stats">
+      <div class="paper-stat"><div class="label">Logged</div><div class="value" id="forecastLogged">0</div></div>
       <div class="paper-stat"><div class="label">Resolved</div><div class="value" id="forecastResolved">0</div></div>
-    <div class="paper-stat"><div class="label">Directional accuracy</div><div class="value" id="forecastAccuracy">--</div></div>
+      <div class="paper-stat"><div class="label">Directional accuracy</div><div class="value" id="forecastAccuracy">--</div></div>
+    </div>
+    <div class="subtitle" id="forecastBrier" style="margin-top:10px">Brier score: awaiting settled outcomes</div>
+    <div class="subtitle" id="forecastTiers" style="margin-top:8px">Confidence tiers: awaiting settled forecasts</div>
+    <div class="subtitle" id="forecastNote" style="margin-top:8px">Predictions are scored against official Kalshi settlement. Accuracy needs a meaningful sample and is not a guaranteed edge.</div>
   </div>
-  <div class="subtitle" id="forecastBrier" style="margin-top:10px">Brier score: awaiting settled outcomes</div>
-  <div class="subtitle" id="forecastTiers" style="margin-top:8px">Confidence tiers: awaiting settled forecasts</div>
-  <div class="subtitle" id="forecastNote" style="margin-top:8px">Predictions are logged periodically and scored against official Kalshi settlement. Accuracy needs a meaningful sample; this is not a calibrated probability or guaranteed edge.</div>
   <div class="quick-tile" style="margin-top:14px">
     <div class="label">Groq · autonomous paper trader</div>
-    <div class="value yellow" id="groqState">Waiting for API key</div>
-    <div class="subtitle" id="groqForecast" style="margin-top:7px">Waiting for a valid XRP snapshot and GROQ_API_KEY. Groq makes gated paper-only decisions; it never sends live orders.</div>
-    <div class="subtitle" id="groqScore" style="margin-top:7px">Accuracy: -- · Settled forecasts: 0 · Free-tier call cap: 90/day</div>
+    <div class="value yellow" id="groqState">Checking Groq…</div>
+    <div class="subtitle" id="groqForecast" style="margin-top:7px">Checking API configuration and latest forecast…</div>
+    <div class="subtitle" id="groqScore" style="margin-top:7px">Accuracy: -- · Settled forecasts: 0</div>
+    <div class="subtitle" id="groqHealth" style="margin-top:7px">Status details will appear here.</div>
   </div>
-
+  <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
+  <div class="subtitle" style="margin-top:8px">Paper trading only · no real-money orders are sent.</div>
 </div>
 
 <div class="card">
@@ -1083,14 +1096,21 @@ async function updateQuickPanel() {
     $("quickFeed").textContent = (status.connected ? "Kalshi connected" : "Kalshi disconnected") + " · " + (bot.bookTrusted ? "book trusted" : "book syncing");
     $("quickActivity").textContent = (bot.lastSignal || "Waiting for signal") + " · feed " + (age === null ? "unknown" : age + "s old") + " · ticker " + (bot.ticker || status.marketTicker || "not selected");
     const gf = groq.latestForecast;
-    $("groqState").textContent = !groq.configured ? "API key required" : groq.status || "Ready";
-    $("groqState").className = "value " + (!groq.configured ? "yellow" : groq.status === "Forecast recorded" ? "green" : "yellow");
+    const groqStatusText = groq.status || (groq.configured ? "Configured · waiting for first decision" : "API key required");
+    const groqDecisionRecorded = groqStatusText === "Decision recorded";
+    $("groqState").textContent = !groq.configured ? "API KEY MISSING" : groqStatusText.toUpperCase();
+    $("groqState").className = "value " + (groqDecisionRecorded ? "green" : "yellow");
     $("groqForecast").textContent = gf
-      ? gf.direction + " · YES " + Number(gf.yesProbability).toFixed(1) + "% · confidence " + gf.confidence + "% · " + (gf.result ? "settled " + gf.result.toUpperCase() : "awaiting settlement") + " · " + (gf.rationale || "No rationale")
-      : (groq.lastError ? "Last error: " + groq.lastError : "Waiting for a valid live XRP snapshot and GROQ_API_KEY.");
+      ? gf.direction + " · YES " + Number(gf.yesProbability).toFixed(1) + "% · confidence " + gf.confidence + "% · " + (gf.result ? "settled " + gf.result.toUpperCase() : "awaiting settlement") + " · " + (gf.rationale || "No rationale") + " · " + (gf.tradeStatus || "No trade status")
+      : (groq.lastError ? "Last error: " + groq.lastError : "Waiting for a valid live XRP snapshot, trusted orderbook and GROQ_API_KEY.");
     $("groqScore").textContent = "Directional accuracy: " + (groqStats.accuracy == null ? "--" : groqStats.accuracy.toFixed(1) + "%") +
       " · Settled: " + groqStats.resolved + " · Pending: " + groqStats.pending +
       " · Calls today: " + groqStats.callsToday + "/" + groqStats.dailyCallCap;
+    $("groqHealth").textContent = "Model: " + (groq.model || groqStats.model || "not reported") +
+      " · Last success: " + (groq.lastSuccessAt ? new Date(groq.lastSuccessAt).toLocaleTimeString() : "none yet") +
+      " · Last attempt: " + (groq.lastAttemptAt ? new Date(groq.lastAttemptAt).toLocaleTimeString() : "not attempted") +
+      (groq.lastError ? " · Error: " + groq.lastError : "") +
+      (groq.retryAfter ? " · Retry after " + new Date(groq.retryAfter).toLocaleTimeString() : "");
   } catch (error) {
     $("quickBot").textContent = "Dashboard API error";
     $("quickActivity").textContent = error.message;
