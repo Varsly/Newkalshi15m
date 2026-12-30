@@ -1251,6 +1251,28 @@ app.get("/api/groq-status", (req,res) => {
 
 app.get("/api/groq-stats", (req,res) => { res.set("Cache-Control","no-store"); res.json(groqStats()); });
 
+function parseGroqDecision(content) {
+  if (typeof content !== "string" || !content.trim()) throw new Error("Groq returned an empty response");
+  const cleaned = content.replace(/\`\`\`(?:json)?/gi, "").trim();
+  let parsed;
+  try { parsed = JSON.parse(cleaned); }
+  catch {
+    const start = cleaned.indexOf("{"), end = cleaned.lastIndexOf("}");
+    if (start < 0 || end <= start) throw new Error("Groq response did not contain a JSON object");
+    try { parsed = JSON.parse(cleaned.slice(start, end + 1)); }
+    catch { throw new Error("Groq returned malformed JSON"); }
+  }
+  const probability = Number(parsed.yesProbability);
+  const confidence = Number(parsed.confidence);
+  const direction = String(parsed.direction || "").toUpperCase();
+  if (!Number.isFinite(probability) || probability < 0 || probability > 100 ||
+      !Number.isFinite(confidence) || confidence < 0 || confidence > 100 ||
+      !["YES", "NO", "NEUTRAL"].includes(direction)) {
+    throw new Error("Groq JSON missing valid yesProbability, confidence, or direction");
+  }
+  return { ...parsed, yesProbability: probability, confidence, direction };
+}
+
 async function runGroqPaperDecision() {
   if (!process.env.GROQ_API_KEY) { groqStatus.status="Waiting for GROQ_API_KEY"; return; }
   if (groqBusy || Date.now()-groqLastAttemptAt < GROQ_INTERVAL_MS || Date.now() < groqBackoffUntil) return;
@@ -1276,17 +1298,22 @@ async function runGroqPaperDecision() {
   try {
     const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
       method:"POST",headers:{"Authorization":"Bearer "+process.env.GROQ_API_KEY,"Content-Type":"application/json"},
-      body:JSON.stringify({model:GROQ_MODEL,temperature:0.2,max_tokens:350,response_format:{type:"json_object"},
-        messages:[{role:"system",content:"You are the autonomous decision engine for a strictly simulated Kalshi XRP 15-minute paper trader. Analyze only the supplied snapshot. Return valid JSON: yesProbability (0-100), direction (YES/NO/NEUTRAL), confidence (0-100 subjective), rationale (max 220 chars), dataWarning (max 140 chars). Never claim certainty. If data is weak, stale, incomplete, or book is untrusted, choose NEUTRAL or low confidence. Do not recommend or execute real-money trades."},
-        {role:"user",content:JSON.stringify(snapshot)}]})
+      // Avoid Groq's constrained JSON mode: this model intermittently returns
+      // failed_generation validation errors before a completion is produced.
+      // Parse and validate the plain-text JSON ourselves instead.
+      body:JSON.stringify({model:GROQ_MODEL,temperature:0.1,max_tokens:450,
+        messages:[
+          {role:"system",content:"You are a conservative analyst for a simulated XRP 15-minute Kalshi paper-trading research system. Return exactly one valid JSON object and nothing else. Required keys: yesProbability (number 0 to 100), direction (exactly YES, NO, or NEUTRAL), confidence (number 0 to 100), rationale (short string), dataWarning (short string). No markdown, no code fences, no extra keys. Confidence is subjective, not calibrated. Use only supplied data. If evidence is weak, choose NEUTRAL. Never claim certainty or suggest real-money execution."},
+          {role:"user",content:JSON.stringify(snapshot)}
+        ]})
     });
     const data=await response.json();
     if(!response.ok) {
       const err=new Error(data.error?.message||"Groq API HTTP "+response.status); err.status=response.status; throw err;
     }
-    const raw=data.choices?.[0]?.message?.content||"{}";
-    const parsed=JSON.parse(raw);
-    const probability=Math.max(0,Math.min(100,Number(parsed.yesProbability)||0));
+    const raw=data.choices?.[0]?.message?.content||"";
+    const parsed=parseGroqDecision(raw);
+
     const direction=["YES","NO","NEUTRAL"].includes(String(parsed.direction||"").toUpperCase())?String(parsed.direction).toUpperCase():(probability>=55?"YES":probability<=45?"NO":"NEUTRAL");
     const confidence=Math.max(0,Math.min(100,Number(parsed.confidence)||0));
     const clean=v=>String(v||"").replace(/[<>]/g,"").slice(0,240);
