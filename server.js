@@ -236,6 +236,10 @@ function evaluatePaperEntry() {
     const strikeGap = Math.abs(price - strike) / strike;
     if (price > strike && oneMin >= profile.one && fiveMin >= profile.five && strikeGap >= profile.gap) side = "yes";
     if (price < strike && oneMin <= -profile.one && fiveMin <= -profile.five && strikeGap >= profile.gap) side = "no";
+    // Calibration is deliberately a limited paper-only smoke test. If price
+    // is on one side of strike but momentum is mixed, use strike direction
+    // as the fallback signal; the trade is tagged calibrationMode in journal.
+    if (!side && calibrationMode && price !== strike) side = price > strike ? "yes" : "no";
     if (!side) continue;
     const liveAsk = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
     const liveBid = side === "yes" ? Number(latest.yesBid) : Number(latest.noBid);
