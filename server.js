@@ -191,21 +191,18 @@ function evaluatePaperEntry() {
     reason("no-edge", "price/strike and 1m/5m momentum not aligned");
     return;
   }
-  if (orderbookNeedsSnapshot) {
-    paperStatus.lastSignal = "Signal " + side.toUpperCase() + " blocked: book syncing/crossed";
-    reason("book-untrusted", side + " signal blocked; awaiting clean book");
-    return;
-  }
-  const ask = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
-  if (!Number.isFinite(ask) || ask <= 0 || ask > 0.90) {
-    paperStatus.lastSignal = "Signal " + side.toUpperCase() + " blocked: ask invalid/too expensive";
-    reason("bad-ask", side + " ask=" + ask);
-    return;
-  }
+  // PAPER MODE ONLY: if the Kalshi order book is unavailable/crossed,
+  // use a clearly labeled synthetic 50-cent fill so the strategy can still
+  // generate and settle directional test trades. Never represents a live quote.
+  const bookTrusted = !orderbookNeedsSnapshot;
+  const liveAsk = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
+  const fillSource = bookTrusted && Number.isFinite(liveAsk) && liveAsk > 0 && liveAsk <= 0.90
+    ? "kalshi-derived-ask" : "synthetic-midpoint-0.50";
+  const ask = fillSource === "kalshi-derived-ask" ? liveAsk : 0.50;
   const trade = {
     id: ticker + ":" + Date.now(), ticker, side, contracts: 1,
     entryPrice: Number(ask.toFixed(4)), enteredAt: new Date().toISOString(),
-    benchmarkAtEntry: price, strike,
+    benchmarkAtEntry: price, strike, fillSource, bookTrustedAtEntry: bookTrusted,
     oneMinChangePct: Number(oneMin.toFixed(5)), fiveMinChangePct: Number(fiveMin.toFixed(5)),
     secondsToCloseAtEntry: Math.round(remaining),
     strategy: "momentum-confirmation-v1", status: "pending", pnl: null, result: null
