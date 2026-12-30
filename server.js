@@ -1185,6 +1185,7 @@ async function runGroqPaperDecision() {
     groqStatus.status="Daily free-tier safety cap reached"; return;
   }
   const bookTrusted=!orderbookNeedsSnapshot && !(latest.errors||[]).includes("Order book crossed or out of sync");
+  if (!bookTrusted) { groqStatus.status="Waiting for trusted Kalshi orderbook"; return; }
   const closeAt=Date.parse(latest.marketCloseTime), secondsToClose=Number.isFinite(closeAt)?(closeAt-Date.now())/1000:null;
   const snapshot={ticker,xrpIndexPrice:price,strike,secondsToClose,
     orderbook:bookTrusted?{yesBid:latest.yesBid,yesAsk:latest.yesAsk,noBid:latest.noBid,noAsk:latest.noAsk}:null,
