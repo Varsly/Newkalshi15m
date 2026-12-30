@@ -37,10 +37,24 @@ const orderBook = {
   no: {}
 };
 
+const indexDiagnostics = {
+  expectedIndexId: "XRPUSD_RTI",
+  lastIndexMessageAt: null,
+  lastRawIndexId: null,
+  lastRawIndexValue: null,
+  lastRawTimestamp: null,
+  lastRawPayloadKeys: [],
+  lastRejectedIndexReason: null,
+  validIndexTickCount: 0,
+  lastValidIndexAt: null,
+  lastValidIndexPrice: null
+};
+
 const latest = {
   connected: false,
   cfPrice: null,
   cfTimestamp: null,
+  indexDiagnostics,
   marketTicker: null,
   yesBid: null,
   yesAsk: null,
@@ -218,7 +232,16 @@ function adaptiveLearning() {
 }
 function evaluatePaperEntry() {
   const price = Number(latest.cfPrice), strike = Number(latest.strike), time = Number(latest.cfTimestamp);
-  if (!Number.isFinite(price) || !Number.isFinite(strike) || !Number.isFinite(time) || !latest.marketTicker) return;
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(strike) || strike <= 0 || !Number.isFinite(time) || !latest.marketTicker) {
+    const missing = !Number.isFinite(price) || price <= 0 ? "missing-or-invalid-index-price" :
+      !Number.isFinite(strike) || strike <= 0 ? "missing-or-invalid-strike" :
+      !Number.isFinite(time) ? "missing-index-timestamp" : "missing-market-ticker";
+    paperStatus.lastSignal = "Waiting for valid market inputs · " + missing;
+    paperStatus.lastReasonCode = missing;
+    paperStatus.lastReasonAt = Date.now();
+    console.log("PAPER WAIT:", missing, JSON.stringify({ price, strike, time, ticker: latest.marketTicker }));
+    return;
+  }
   const last = paperHistory[paperHistory.length - 1];
   if (!last || time > last.time) paperHistory.push({ time, price });
   while (paperHistory.length && time - paperHistory[0].time > 600000) paperHistory.shift();
@@ -794,67 +817,62 @@ function connect() {
         }
 
 
-        // XRP CF BENCHMARKS PRICE
-
+        // XRP CF BENCHMARKS PRICE — record every payload and explain rejected ticks.
         if (
           message.type === "cfbenchmarks_value" ||
           message.type === "cfbenchmarks_value_5hz"
         ) {
-          const cf =
-            typeof data.data === "string"
-              ? JSON.parse(data.data)
-              : (data.data || data);
+          let cf = data;
+          try {
+            if (typeof data.data === "string") cf = JSON.parse(data.data);
+            else if (data.data && typeof data.data === "object") cf = data.data;
+          } catch (parseError) {
+            indexDiagnostics.lastIndexMessageAt = new Date().toISOString();
+            indexDiagnostics.lastRejectedIndexReason = "nested-data-json-parse-failed";
+            console.warn("CF INDEX REJECT:", indexDiagnostics.lastRejectedIndexReason);
+            broadcast();
+            return;
+          }
+          const indexId = data.index_id || data.indexId || cf.index_id || cf.indexId || cf.id || cf.index;
+          const value = data.value_usd ?? data.value ?? data.index_value ?? data.price ??
+            data.cfbenchmarks_value ?? cf.value_usd ?? cf.value ?? cf.index_value ??
+            cf.price ?? cf.cfbenchmarks_value ?? cf.data?.value ?? cf.data?.price;
+          const rawTimestamp = data.source_ts_ms ?? data.timestamp_ms ?? data.ts_ms ??
+            data.timestamp ?? data.received_at ?? cf.source_ts_ms ?? cf.timestamp_ms ??
+            cf.ts_ms ?? cf.time ?? cf.timestamp ?? Date.now();
+          let sourceTimestamp = typeof rawTimestamp === "string" &&
+            !/^\d+(\.\d+)?$/.test(rawTimestamp) ? Date.parse(rawTimestamp) : Number(rawTimestamp);
+          if (Number.isFinite(sourceTimestamp) && sourceTimestamp > 0 && sourceTimestamp < 1e12) sourceTimestamp *= 1000;
 
-          const indexId =
-            data.index_id ||
-            cf.index_id ||
-            cf.id;
-
-          if (indexId === "XRPUSD_RTI") {
-            const value =
-              data.value_usd ??
-              cf.value ??
-              data.value ??
-              data.index_value ??
-              data.price ??
-              data.cfbenchmarks_value;
-
-            const rawTimestamp =
-              data.source_ts_ms ??
-              cf.time ??
-              data.ts_ms ??
-              data.timestamp ??
-              data.received_at ??
-              Date.now();
-
-            // Normalize feed timestamps to milliseconds. Some CF payload
-            // variants provide Unix seconds, others milliseconds or ISO text.
-            let sourceTimestamp = typeof rawTimestamp === "string" &&
-              !/^\d+(\.\d+)?$/.test(rawTimestamp)
-              ? Date.parse(rawTimestamp)
-              : Number(rawTimestamp);
-            if (Number.isFinite(sourceTimestamp) && sourceTimestamp > 0 &&
-                sourceTimestamp < 1e12) {
-              sourceTimestamp *= 1000;
+          indexDiagnostics.lastIndexMessageAt = new Date().toISOString();
+          indexDiagnostics.lastRawIndexId = indexId ?? null;
+          indexDiagnostics.lastRawIndexValue = value ?? null;
+          indexDiagnostics.lastRawTimestamp = rawTimestamp ?? null;
+          indexDiagnostics.lastRawPayloadKeys = Object.keys(cf || {}).slice(0, 30);
+          let reject = null;
+          if (indexId && indexId !== "XRPUSD_RTI") reject = "unexpected-index-id";
+          else if (!Number.isFinite(Number(value)) || Number(value) <= 0) reject = "missing-or-invalid-price-field";
+          else if (!Number.isFinite(sourceTimestamp) || sourceTimestamp <= 0) reject = "invalid-feed-timestamp";
+          else if (sourceTimestamp < Date.now() - 120000) reject = "stale-feed-timestamp";
+          else if (sourceTimestamp > Date.now() + 30000) reject = "future-feed-timestamp";
+          else if (sourceTimestamp < Number(latest.cfTimestamp || 0)) reject = "older-tick-would-overwrite-newer";
+          if (reject) {
+            indexDiagnostics.lastRejectedIndexReason = reject;
+            if (indexDiagnostics.validIndexTickCount === 0 || reject !== "older-tick-would-overwrite-newer") {
+              console.warn("CF INDEX REJECT:", reject, JSON.stringify({
+                indexId, value, rawTimestamp, keys: indexDiagnostics.lastRawPayloadKeys
+              }));
             }
-            if (!Number.isFinite(sourceTimestamp) || sourceTimestamp <= 0) {
-              sourceTimestamp = Date.now();
-            }
-
-            // The 5Hz and 1Hz streams can overlap. Never let an older
-            // 1Hz tick overwrite a newer 5Hz price.
-            if (
-              value !== undefined &&
-              Number.isFinite(Number(value)) &&
-              sourceTimestamp >= Number(latest.cfTimestamp || 0)
-            ) {
-              latest.cfPrice = Number(value);
-              latest.cfTimestamp = sourceTimestamp;
-              evaluatePaperEntry();
-            }
+          } else {
+            indexDiagnostics.lastRejectedIndexReason = null;
+            indexDiagnostics.validIndexTickCount++;
+            indexDiagnostics.lastValidIndexAt = new Date().toISOString();
+            indexDiagnostics.lastValidIndexPrice = Number(value);
+            latest.cfPrice = Number(value);
+            latest.cfTimestamp = sourceTimestamp;
+            evaluatePaperEntry();
           }
         }
-
 
         // ORDERBOOK SNAPSHOTS AND DELTAS
         // Track sequence numbers for the entire subscription.
