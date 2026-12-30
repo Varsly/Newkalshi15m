@@ -268,6 +268,13 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
     <div class="subtitle" id="groqScore" style="margin-top:7px">Accuracy: -- · Settled forecasts: 0</div>
     <div class="subtitle" id="groqHealth" style="margin-top:7px">Status details will appear here.</div>
   </div>
+  <div class="quick-tile" style="margin-top:14px">
+    <div class="label">AI model lab · shadow ensemble</div>
+    <div class="value yellow" id="shadowModelDirection">Collecting clean history…</div>
+    <div class="subtitle" id="shadowModelForecast" style="margin-top:7px">Momentum · mean reversion · order flow · market-implied benchmark</div>
+    <div class="subtitle" id="shadowModelScore" style="margin-top:7px">Settled: 0 · Brier: -- · Accuracy: --</div>
+    <div class="subtitle" id="shadowModelWarning" style="margin-top:7px">Research only. Untrained and uncalibrated; does not control paper entries.</div>
+  </div>
   <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
   <div class="subtitle" style="margin-top:8px">Paper trading only · no real-money orders are sent.</div>
 </div>
@@ -1112,19 +1119,21 @@ function syncTopTickTrend(){
 
 async function updateQuickPanel() {
   try {
-    const [statusR, statsR, botR, groqR, groqStatsR] = await Promise.all([
+    const [statusR, statsR, botR, groqR, groqStatsR, shadowR] = await Promise.all([
       fetch("/api/status", { cache: "no-store" }),
       fetch("/api/paper-stats", { cache: "no-store" }),
       fetch("/api/paper-status", { cache: "no-store" }),
       fetch("/api/groq-status", { cache: "no-store" }),
-      fetch("/api/groq-stats", { cache: "no-store" })
+      fetch("/api/groq-stats", { cache: "no-store" }),
+      fetch("/api/shadow-models", { cache: "no-store" })
     ]);
-    if (!statusR.ok || !statsR.ok || !botR.ok || !groqR.ok || !groqStatsR.ok) throw new Error("Dashboard API unavailable");
+    if (!statusR.ok || !statsR.ok || !botR.ok || !groqR.ok || !groqStatsR.ok || !shadowR.ok) throw new Error("Dashboard API unavailable");
     const status = await statusR.json();
     const stats = await statsR.json();
     const bot = await botR.json();
     const groq = await groqR.json();
     const groqStats = await groqStatsR.json();
+    const shadow = await shadowR.json();
     // The compact dashboard owns the header heartbeat; legacy detailed polling is disabled here.
     const header = $("connection");
     const headerDot = $("dot");
@@ -1159,6 +1168,18 @@ async function updateQuickPanel() {
     $("groqScore").textContent = "Directional accuracy: " + (groqStats.accuracy == null ? "--" : groqStats.accuracy.toFixed(1) + "%") +
       " · Settled: " + groqStats.resolved + " · Pending: " + groqStats.pending +
       " · Calls today: " + groqStats.callsToday + "/" + groqStats.dailyCallCap;
+    const sm = shadow.latest;
+    $("shadowModelDirection").textContent = sm
+      ? sm.direction + " · YES score " + Number(sm.yesProbability).toFixed(1) + "%"
+      : "Collecting clean history…";
+    $("shadowModelDirection").className = "value " + (sm && sm.direction !== "NEUTRAL" ? "green" : "yellow");
+    $("shadowModelForecast").textContent = sm
+      ? Object.entries(sm.components || {}).map(([name, value]) => name + " " + Number(value).toFixed(1) + "%").join(" · ") + " · " + (sm.features?.bookTrusted ? "trusted book" : "book unavailable")
+      : "Momentum · mean reversion · order flow · market-implied benchmark";
+    $("shadowModelScore").textContent = "Logged: " + shadow.total + " · Settled: " + shadow.resolved +
+      " · Brier: " + (shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(4)) +
+      " · Directional accuracy: " + (shadow.accuracy == null ? "--" : Number(shadow.accuracy).toFixed(1) + "%");
+    $("shadowModelWarning").textContent = shadow.note || "Research only; no paper entries are generated from these forecasts.";
     $("groqHealth").textContent = "Model: " + (groq.model || groqStats.model || "not reported") +
       " · Last success: " + (groq.lastSuccessAt ? new Date(groq.lastSuccessAt).toLocaleTimeString() : "none yet") +
       " · Last attempt: " + (groq.lastAttemptAt ? new Date(groq.lastAttemptAt).toLocaleTimeString() : "not attempted") +
