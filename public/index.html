@@ -236,7 +236,7 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
   </div>
 
   <div class="live-chart-wrap">
-    <div class="live-chart-meta"><span> XRP / USD · LIVE BENCHMARK · 5 MIN</span><strong id="chartStrikeLabel">Strike: waiting</strong></div>
+    <div class="live-chart-meta"><span> XRP / USD · LIVE BENCHMARK · 1 MIN</span><strong id="chartStrikeLabel">Strike: waiting</strong></div>
     <canvas id="livePriceChart" aria-label="Live XRP benchmark price chart"></canvas>
   </div>
   <div class="quick-grid">
@@ -485,7 +485,7 @@ function drawLivePriceChart() {
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const now = Date.now();
-  const points = liveChartPoints.filter(p => p.time >= now - 300000);
+  const points = liveChartPoints.filter(p => p.time >= now - 60000);
   if (!points.length) {
     ctx.fillStyle = "#899bb8";
     ctx.font = (12 * ratio) + "px sans-serif";
@@ -497,7 +497,7 @@ function drawLivePriceChart() {
   let min = Math.min(...values), max = Math.max(...values);
   const spread = Math.max(max - min, Math.abs(max) * 0.00002, 0.000001);
   min -= spread * 0.12; max += spread * 0.12;
-  const x = time => pad.left + Math.max(0, Math.min(1, (time - (now - 300000)) / 300000)) * plotW;
+  const x = time => pad.left + Math.max(0, Math.min(1, (time - (now - 60000)) / 60000)) * plotW;
   const y = price => pad.top + (max - price) / (max - min) * plotH;
   ctx.strokeStyle = "#26344b"; ctx.lineWidth = ratio;
   for (let i = 0; i <= 4; i++) {
@@ -559,7 +559,7 @@ function acceptLiveChartSnapshot(data) {
       // latest plotted value rather than silently ignoring the new price.
       liveChartPoints[liveChartPoints.length - 1].price = price;
     }
-    while (liveChartPoints.length && time - liveChartPoints[0].time > 300000) liveChartPoints.shift();
+    while (liveChartPoints.length && time - liveChartPoints[0].time > 60000) liveChartPoints.shift();
   }
   // Drive trend analytics from each live server tick, not slower REST polling.
   if (Number.isFinite(price) && price > 0) {
