@@ -1136,7 +1136,7 @@ app.post("/api/gemini-analyze", async (req, res) => {
       recentTicks: paperHistory.slice(-60).map(p => ({ time: p.time, price: p.price })),
       botSignal: paperStatus.lastSignal
     };
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey), {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(apiKey), {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text:
         "Act as an independent short-horizon XRP/Kalshi market analyst. Analyze only this supplied snapshot; do not claim external live data. Return concise JSON with direction (YES, NO, NEUTRAL), confidence (0-100, calibrated as subjective confidence not win probability), alignment (AGREES, DISAGREES, MIXED), rationale (max 240 chars), dataWarning (max 160 chars). Be skeptical, say NEUTRAL when evidence is weak or incomplete, and flag close-to-strike/choppy conditions. Advisory only; never recommend guaranteed profit or control trades. Snapshot: " + JSON.stringify(payload)
