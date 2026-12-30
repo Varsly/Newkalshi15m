@@ -214,14 +214,14 @@ function evaluatePaperEntry() {
   }
   const closeAt = latest.marketCloseTime ? Date.parse(latest.marketCloseTime) : NaN;
   const remaining = Number.isFinite(closeAt) ? (closeAt - Date.now()) / 1000 : NaN;
-  if (!Number.isFinite(remaining) || remaining < 90 || remaining > 840) {
+  if (!Number.isFinite(remaining) || remaining < 30 || remaining > 870) {
     paperStatus.lastSignal = "Outside entry window"; reason("time-window", "seconds left=" + Math.round(remaining)); return;
   }
   const bookTrusted = !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync");
   const profiles = [
     { id:"conservative", label:"Conservative", one:0.0108, five:0.0225, gap:0.000072, maxSpread:0.088 },
-    { id:"balanced", label:"Balanced", one:0.0045, five:0.009, gap:0.000036, maxSpread:0.132 },
-    { id:"aggressive", label:"Aggressive", one:0.0018, five:0.0036, gap:0.000018, maxSpread:0.165 }
+    { id:"balanced", label:"Balanced", one:0.0030, five:0.0060, gap:0.000025, maxSpread:0.180 },
+    { id:"aggressive", label:"Aggressive", one:0.0008, five:0.0015, gap:0.000008, maxSpread:0.250 }
   ];
   let entered = 0, evaluated = 0;
   for (const profile of profiles) {
