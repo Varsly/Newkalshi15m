@@ -1201,7 +1201,7 @@ app.get("/api/claude-audit-packet", (req,res) => {
     "Return: (1) critical issues, (2) important issues, (3) statistical/measurement weaknesses, (4) recommended tests, (5) changes you would NOT make yet, and (6) an overall audit verdict.",
     "Do not recommend real-money trading or issue trade instructions. This system must remain paper-only.",
     "DATA PACKET:"
-  ].join("\\n") + "\\n" + JSON.stringify(packet, null, 2);
+  ].join(" ") + " " + JSON.stringify(packet, null, 2);
   res.json({ generatedAt: packet.generatedAt, prompt, packetSummary: {
     groqForecasts: packet.groqForecasts.length,
     experimentalForecasts: packet.experimentalForecasts.length,
