@@ -240,8 +240,6 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
     <canvas id="livePriceChart" aria-label="Live XRP benchmark price chart"></canvas>
   </div>
   <div class="quick-grid">
-    <div class="quick-tile"><div class="label">15m estimate · YES / above strike</div><div class="value green" id="quickYesProbability">CALIBRATING</div><div class="subtitle" id="quickProbabilityNote">Needs fresh price + official strike and 60 seconds of history</div></div>
-    <div class="quick-tile"><div class="label">15m estimate · NO / below strike</div><div class="value red" id="quickNoProbability">CALIBRATING</div><div class="subtitle">Experimental model score · not a calibrated market probability</div></div>
     <div class="quick-tile"><div class="label">Bot status</div><div class="value yellow" id="quickBot">Checking…</div></div>
     <div class="quick-tile"><div class="label">XRP price</div><div class="value green" id="quickPrice">---</div></div>
     <div class="quick-tile"><div class="label">Market strike</div><div class="value yellow" id="quickStrike">---</div></div>
@@ -949,9 +947,6 @@ function analyzeMarket() {
     $("direction").textContent = "Gathering live volatility and momentum";
     $("yesScore").textContent = "--%";
     $("noScore").textContent = "--%";
-    if ($("quickYesProbability")) $("quickYesProbability").textContent = "CALIBRATING";
-    if ($("quickNoProbability")) $("quickNoProbability").textContent = "CALIBRATING";
-    if ($("quickProbabilityNote")) $("quickProbabilityNote").textContent = history.length + "/60 seconds of timestamped history";
     $("signal").textContent = "Need more live price history";
     $("closeBias").textContent = "Estimated close bias: calibrating with live ticks";
     $("closeEstimate").textContent = "Model midpoint close: -- · Strike gap: --";
@@ -993,9 +988,6 @@ const projectedSigma = sigma * Math.sqrt(Math.max(horizon, 1));
 
   $("yesScore").textContent = yes + "%";
   $("noScore").textContent = no + "%";
-  if ($("quickYesProbability")) $("quickYesProbability").textContent = yes + "%";
-  if ($("quickNoProbability")) $("quickNoProbability").textContent = no + "%";
-  if ($("quickProbabilityNote")) $("quickProbabilityNote").textContent = "Model estimate · time remaining " + (remaining === null ? "unknown" : Math.ceil(remaining) + "s") + " · experimental, not calibrated";
 
     $("direction").textContent =
     "5s: " + (m5 === null ? "--" : m5.toFixed(4)) +
