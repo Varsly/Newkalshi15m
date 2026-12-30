@@ -1205,7 +1205,10 @@ async function updateQuickPanel() {
       : "Collecting clean history…";
     $("shadowModelDirection").className = "value " + (shadowSide === "YES" ? "green" : shadowSide === "NO" ? "red" : "yellow");
     $("shadowModelForecast").textContent = sm
-      ? "Single shadow-ensemble direction · " + (sm.features?.bookTrusted ? "trusted book" : "book unavailable")
+      ? "Shadow ensemble · " + (sm.features?.bookTrusted ? "trusted book" : "book unavailable") +
+        " | Challenger: " + (sm.challenger?.direction || "WAIT") +
+        (Number.isFinite(Number(sm.challenger?.edgePts)) ? " · estimated edge " + Number(sm.challenger.edgePts).toFixed(1) + " pts" : "") +
+        " · " + (sm.challenger?.reason || "research baseline")
       : "Momentum · mean reversion · order flow · market-implied benchmark";
     $("shadowModelScore").textContent = "Logged: " + shadow.total + " · Settled: " + shadow.resolved +
       " · Brier: " + (shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(4)) +
