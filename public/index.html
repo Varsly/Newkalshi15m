@@ -284,17 +284,6 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
   </div>
   <div class="subtitle" id="quickActivity" style="margin-top:12px">Waiting for live bot activity…</div>
   <div class="quick-tile" style="margin-top:14px">
-    <div class="label">Forecast scorecard · official settlement</div>
-    <div class="paper-stats">
-      <div class="paper-stat"><div class="label">Logged</div><div class="value" id="forecastLogged">0</div></div>
-      <div class="paper-stat"><div class="label">Resolved</div><div class="value" id="forecastResolved">0</div></div>
-      <div class="paper-stat"><div class="label">Directional accuracy</div><div class="value" id="forecastAccuracy">--</div></div>
-    </div>
-    <div class="subtitle" id="forecastBrier" style="margin-top:10px">Brier score: awaiting settled outcomes</div>
-    <div class="subtitle" id="forecastTiers" style="margin-top:8px">Confidence tiers: awaiting settled forecasts</div>
-    <div class="subtitle" id="forecastNote" style="margin-top:8px">Predictions are scored against official Kalshi settlement. Accuracy needs a meaningful sample and is not a guaranteed edge.</div>
-  </div>
-  <div class="quick-tile" style="margin-top:14px">
     <div class="label">Groq · autonomous paper trader</div>
     <div class="value yellow" id="groqState">Checking Groq…</div>
     <div class="subtitle" id="groqForecast" style="margin-top:7px">Checking API configuration and latest forecast…</div>
@@ -1322,12 +1311,11 @@ update();
 setInterval(update, 1000);
 updatePaperStats();
 setInterval(updatePaperStats, 5000);
-updateForecastStats();
-setInterval(updateForecastStats, 10000);
+
 setInterval(analyzeMarket, 1000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
-    update(); updateQuickPanel(); updatePaperStats(); updateForecastStats(); analyzeMarket();
+    update(); updateQuickPanel(); updatePaperStats(); analyzeMarket();
     const age = lastChartTimestamp ? Date.now() - lastChartTimestamp : Infinity;
     if (!liveChartSocket || liveChartSocket.readyState !== WebSocket.OPEN || age > 10000) {
       try { if (liveChartSocket) liveChartSocket.close(); } catch (_) {}
@@ -1339,7 +1327,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("pageshow", () => {
-  update(); updateQuickPanel(); updatePaperStats(); updateForecastStats(); analyzeMarket();
+  update(); updateQuickPanel(); updatePaperStats(); analyzeMarket();
 });
 </script>
 </body>
