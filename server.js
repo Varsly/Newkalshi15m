@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
+const { resolveMarketStrike } = require("./lib/market-strike");
 
 const app = express();
 
@@ -828,7 +829,7 @@ async function refreshActiveMarket() {
 
     if (oldTicker === newTicker) {
       latest.marketStatus = market.status;
-      latest.strike = market.floor_strike ?? null;
+      latest.strike = resolveMarketStrike(market).strike;
       latest.strikeType = market.strike_type ?? null;
       latest.strikeUpdatedAt = Date.now();
       latest.marketCloseTime = market.close_time ?? null;
