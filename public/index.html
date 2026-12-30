@@ -1259,10 +1259,14 @@ async function updateQuickPanel() {
     $("shadowChartRange").textContent = shadowProbabilityHistory.length + " snapshots · rolling";
     drawShadowProbabilityChart();
     $("shadowNoPercent").textContent = noPct === null ? "--%" : noPct.toFixed(1) + "%";
-    $("shadowYesStatus").textContent = shadowSide === "YES" ? "MODEL LEANS YES" : shadowSide === "NEUTRAL" ? "NO CLEAR LEAN" : "LOWER MODEL SCORE";
-    $("shadowNoStatus").textContent = shadowSide === "NO" ? "MODEL LEANS NO" : shadowSide === "NEUTRAL" ? "NO CLEAR LEAN" : "LOWER MODEL SCORE";
-    $("shadowYesTile").style.opacity = shadowSide === "NO" ? "0.68" : "1";
-    $("shadowNoTile").style.opacity = shadowSide === "YES" ? "0.68" : "1";
+    // Legacy tile IDs were removed in the chart-first redesign; guard these
+    // optional nodes so an absent old element cannot abort the live UI refresh.
+    const oldYesStatus = $("shadowYesStatus"), oldNoStatus = $("shadowNoStatus");
+    const oldYesTile = $("shadowYesTile"), oldNoTile = $("shadowNoTile");
+    if (oldYesStatus) oldYesStatus.textContent = shadowSide === "YES" ? "MODEL LEANS YES" : shadowSide === "NEUTRAL" ? "NO CLEAR LEAN" : "LOWER MODEL SCORE";
+    if (oldNoStatus) oldNoStatus.textContent = shadowSide === "NO" ? "MODEL LEANS NO" : shadowSide === "NEUTRAL" ? "NO CLEAR LEAN" : "LOWER MODEL SCORE";
+    if (oldYesTile) oldYesTile.style.opacity = shadowSide === "NO" ? "0.68" : "1";
+    if (oldNoTile) oldNoTile.style.opacity = shadowSide === "YES" ? "0.68" : "1";
     $("shadowModelForecast").textContent = sm
       ? "Shadow ensemble · " + (sm.features?.bookTrusted ? "trusted book" : "book unavailable") +
         " | Challenger: " + (sm.challenger?.direction || "WAIT") +
@@ -1272,7 +1276,7 @@ async function updateQuickPanel() {
     $("shadowModelScore").textContent = "Logged: " + shadow.total + " · Settled: " + shadow.resolved +
       " · Brier: " + (shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(4)) +
       " · Directional accuracy: " + (shadow.accuracy == null ? "--" : Number(shadow.accuracy).toFixed(1) + "%");
-    $("shadowModelWarning").textContent = shadow.note || "Research only; no paper entries are generated from these forecasts.";
+    $("shadowModelWarning").textContent = (sm && sm.warmup ? "PROVISIONAL · 30s warm-up score; full 90s baseline still building. " : "") + (shadow.note || "Research only; no paper entries are generated from these forecasts.");
     $("groqHealth").textContent = "Model: " + (groq.model || groqStats.model || "not reported") +
       " · Last success: " + (groq.lastSuccessAt ? new Date(groq.lastSuccessAt).toLocaleTimeString() : "none yet") +
       " · Last attempt: " + (groq.lastAttemptAt ? new Date(groq.lastAttemptAt).toLocaleTimeString() : "not attempted") +
