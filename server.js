@@ -201,7 +201,7 @@ function paperStats() {
   const wins = closed.filter(t => t.pnl > 0).length;
   const losses = closed.filter(t => t.pnl < 0).length;
   const pnl = closed.reduce((sum, t) => sum + Number(t.pnl || 0), 0);
-  const strategyBreakdown = ["conservative","balanced","aggressive"].map(id => { const rows=closed.filter(t=>t.strategyId===id); const wins=rows.filter(t=>t.pnl>0).length; return { id, trades:paperJournal.trades.filter(t=>t.strategyId===id).length, settled:rows.length, wins, losses:rows.filter(t=>t.pnl<0).length, winRate:rows.length?wins/rows.length*100:null, netPnl:Number(rows.reduce((sum,t)=>sum+Number(t.pnl||0),0).toFixed(4)) }; });
+  const strategyBreakdown = ["conservative","balanced","aggressive"].map(id => { const rows=closed.filter(t=>t.strategyId===id); const wins=rows.filter(t=>t.pnl>0).length; return { id, trades:paperJournal.trades.filter(t=>t.strategyId===id).length, completed:rows.length, settled:rows.filter(t=>t.status==="settled").length, closedEarly:rows.filter(t=>t.status==="closed").length, wins, losses:rows.filter(t=>t.pnl<0).length, winRate:rows.length?wins/rows.length*100:null, netPnl:Number(rows.reduce((sum,t)=>sum+Number(t.pnl||0),0).toFixed(4)) }; });
   let equity=0, peak=0, maxDrawdown=0;
   const chronological = [...closed].sort((a,b) => {
     const atA = Date.parse(a.settledAt || a.exitAt || a.enteredAt || "");
@@ -215,7 +215,7 @@ function paperStats() {
   }
   const daily = {};
   for (const trade of closed) {
-    const day = (trade.settledAt || trade.enteredAt || "").slice(0, 10);
+    const day = (trade.settledAt || trade.exitAt || trade.enteredAt || "").slice(0, 10);
     if (!day) continue;
     if (!daily[day]) daily[day] = { date: day, wins: 0, losses: 0, pnl: 0 };
     if (trade.pnl > 0) daily[day].wins++;
@@ -244,7 +244,7 @@ function adaptiveLearning() {
   for (const id of profiles) {
     const rows = paperJournal.trades.filter(t => t.strategyId === id &&
       (t.status === "settled" || t.status === "closed") &&
-      !t.calibrationMode && !t.modeledFill && Number.isFinite(Number(t.pnl)))
+      !t.calibrationMode && !t.modeledFill && t.pnl !== null && t.pnl !== undefined && Number.isFinite(Number(t.pnl)))
       .sort((a,b) => Date.parse(a.settledAt || a.exitAt || a.enteredAt) - Date.parse(b.settledAt || b.exitAt || b.enteredAt))
       .slice(-40);
     // Learn from realized net profitability, including early exits, rather than
@@ -263,7 +263,7 @@ function adaptiveLearning() {
         multiplier < 0.95 ? "carefully loosening after positive results" : "near baseline" };
   }
   return { enabled: true, method: "settlement-feedback-v1", minimumSample: 12,
-    window: "up to 40 most recent settled trades per profile", profiles: report,
+    window: "up to 40 most recent completed trades (settled or early closed) per profile", profiles: report,
     note: "Learning uses net-profitable completed trades (including early exits), excluding calibration and modeled fills. Small samples are shrunk toward 50%; thresholds are bounded ±20–25%. Paper-only; no automatic real-money orders." };
 }
 // PAPER POSITION EXIT MANAGER: uses current trusted Kalshi-derived bid, never sends live orders.
