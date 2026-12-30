@@ -1,0 +1,80 @@
+name: AI Repair Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Issue number describing the bug (optional)"
+        required: false
+        type: string
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+
+concurrency:
+  group: ai-repair-agent
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ai-repair'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Prepare issue context
+        id: context
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_INPUT: ${{ inputs.issue_number }}
+          EVENT_ISSUE: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          ISSUE="${ISSUE_INPUT:-${EVENT_ISSUE}}"
+          if [ -n "$ISSUE" ]; then
+            gh issue view "$ISSUE" --repo "$REPO" --json title,body,comments > issue-context.json || echo '{}' > issue-context.json
+            echo "issue_number=$ISSUE" >> "$GITHUB_OUTPUT"
+          else
+            echo '{}' > issue-context.json
+            echo "issue_number=none" >> "$GITHUB_OUTPUT"
+          fi
+      - name: AI proposes a narrowly scoped patch
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ISSUE_NUMBER: ${{ steps.context.outputs.issue_number }}
+        run: node scripts/ai-repair-agent.mjs
+      - name: Validate and open pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.context.outputs.issue_number }}
+        run: |
+          git diff --check
+          if [ -f package.json ]; then
+            npm ci
+            npm test --if-present
+            node --check server.js
+          fi
+          if git diff --quiet; then
+            echo "Agent produced no valid changes."
+            exit 1
+          fi
+          git config user.name "xrp-ai-repair-agent"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="ai-repair/run-${GITHUB_RUN_ID}"
+          git checkout -b "$BRANCH"
+          git add server.js public scripts package.json 2>/dev/null || true
+          git add -u
+          git commit -m "AI repair proposal for issue ${ISSUE_NUMBER}"
+          git push origin "$BRANCH"
+          gh pr create --repo "${GITHUB_REPOSITORY}" --base main --head "$BRANCH" \
+            --title "AI repair proposal: issue ${ISSUE_NUMBER}" \
+            --body "Automated diagnosis and patch proposal. CI validation ran before opening this PR. **Review required; this agent does not merge or deploy changes.** See workflow run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
