@@ -1016,19 +1016,35 @@ app.get("/api/paper-trades", (req, res) => {
 // Prediction snapshots are logged by the browser, then scored against Kalshi settlement.
 app.post("/api/predictions", express.json({ limit: "32kb" }), (req, res) => {
   const p = req.body || {};
-  if (!p.ticker || !Number.isFinite(Number(p.yesProbability)) || !Number.isFinite(Number(p.price)) || !Number.isFinite(Number(p.strike))) {
-    return res.status(400).json({ error: "ticker, numeric probability, price and strike required" });
-  }
-  const ticker = String(p.ticker).slice(0, 120);
+  const probability = Number(p.yesProbability);
+  const price = Number(p.price);
+  const strike = Number(p.strike);
+  const ticker = typeof p.ticker === "string" ? p.ticker.trim() : "";
   const sampledAt = String(p.sampledAt || new Date().toISOString());
+  const sampledMs = Date.parse(sampledAt);
+
+  // Reject malformed/out-of-range samples instead of silently coercing them
+  // into the scorecard. The dashboard sends a timestamped live snapshot.
+  if (!ticker || ticker.length > 120 ||
+      !Number.isFinite(probability) || probability < 0 || probability > 100 ||
+      !Number.isFinite(price) || price <= 0 ||
+      !Number.isFinite(strike) || strike <= 0 ||
+      !Number.isFinite(sampledMs) ||
+      sampledMs > Date.now() + 5 * 60 * 1000 ||
+      sampledMs < Date.now() - 60 * 60 * 1000) {
+    return res.status(400).json({
+      error: "ticker, valid timestamp, probability 0-100, and positive price/strike required"
+    });
+  }
+
   // Store at most one snapshot per ticker per 30-second bucket to prevent noisy duplicates.
-  const bucket = Math.floor(Date.parse(sampledAt) / 30000);
+  const bucket = Math.floor(sampledMs / 30000);
   const exists = predictionJournal.predictions.some(x => x.ticker === ticker && x.bucket === bucket);
   if (!exists) {
     predictionJournal.predictions.push({
-      ticker, bucket, sampledAt, price: Number(p.price), strike: Number(p.strike),
-      yesProbability: Math.max(0, Math.min(100, Number(p.yesProbability))),
-      side: Number(p.yesProbability) >= 50 ? "yes" : "no",
+      ticker, bucket, sampledAt: new Date(sampledMs).toISOString(),
+      price, strike, yesProbability: probability,
+      side: probability >= 50 ? "yes" : "no",
       model: "experimental-volatility-momentum-v1", result: null
     });
     predictionJournal.predictions = predictionJournal.predictions.slice(-5000);
