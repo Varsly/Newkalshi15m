@@ -1409,7 +1409,8 @@ async function runGroqPaperDecision() {
   const ticker=latest.marketTicker, price=Number(latest.cfPrice), strike=Number(latest.strike), tickAt=Number(latest.cfTimestamp);
   if (!ticker || !Number.isFinite(price) || price<=0 || !Number.isFinite(strike) || strike<=0 ||
       !Number.isFinite(tickAt) || Date.now()-tickAt>15000 || paperHistory.length<20) return;
-  if (groqJournal.predictions.some(p=>p.ticker===ticker)) return;
+  // Re-evaluate the same active contract as the live chart evolves; forecasts are versioned snapshots.
+  // Paper entry remains capped at one contract per market below.
   const day=new Date().toISOString().slice(0,10);
   if (groqJournal.calls.filter(x=>x.day===day).length>=GROQ_MAX_CALLS_PER_UTC_DAY) {
     groqStatus.status="Daily free-tier safety cap reached"; return;
@@ -1418,11 +1419,19 @@ async function runGroqPaperDecision() {
   // Forecasting can use live XRP price and official strike without a trusted book.
   // Keep the separate paper-entry gate strict: no simulated fill without trusted quotes.
   const closeAt=Date.parse(latest.marketCloseTime), secondsToClose=Number.isFinite(closeAt)?(closeAt-Date.now())/1000:null;
+  const previousDecision=[...groqJournal.predictions].reverse().find(p=>p.ticker===ticker);
+  const chartTicks=paperHistory.filter(p=>p.time>=Date.now()-60000).slice(-360);
+  const firstChartPrice=chartTicks[0]?.price, lastChartPrice=chartTicks[chartTicks.length-1]?.price;
+  const chartMovePct=firstChartPrice>0&&lastChartPrice>0?(lastChartPrice/firstChartPrice-1)*100:null;
+  const recent30=chartTicks.filter(p=>p.time>=Date.now()-30000);
+  const move30Pct=recent30.length>1?(recent30[recent30.length-1].price/recent30[0].price-1)*100:null;
   const snapshot={ticker,xrpIndexPrice:price,strike,secondsToClose,
+    chartMovement:{windowSeconds:60,move60sPct:chartMovePct,move30sPct:move30Pct,
+      previousGroqDecision:previousDecision?{direction:previousDecision.direction,yesProbability:previousDecision.yesProbability,confidence:previousDecision.confidence,price:previousDecision.xrpPrice}:null,
+      priceChangeSincePreviousDecisionPct:previousDecision&&previousDecision.xrpPrice>0?(price/previousDecision.xrpPrice-1)*100:null},
     orderbook:bookTrusted?{yesBid:latest.yesBid,yesAsk:latest.yesAsk,noBid:latest.noBid,noAsk:latest.noAsk}:null,
     orderbookTrusted:bookTrusted,
-    // Supply a true 60-second window (capped at 360 samples), not merely 60 ticks.
-    recentTicks:paperHistory.filter(p=>p.time>=Date.now()-60000).slice(-360).map(p=>({time:p.time,price:p.price})),
+    recentTicks:chartTicks.map(p=>({time:p.time,price:p.price})),
     mainBotSignal:paperStatus.lastSignal,
     instruction:"You are the autonomous head paper trader. Decide whether XRP index settles above the strike (YES), below it (NO), or edge unclear (NEUTRAL). Use only supplied data. Be conservative; do not invent missing data. Return JSON with yesProbability (0-100), direction (YES/NO/NEUTRAL), confidence (0-100 subjective), rationale (max 220 chars), dataWarning (max 140 chars). Confidence is not a calibrated probability. No guarantees."};
   groqBusy=true; groqLastAttemptAt=Date.now(); groqStatus={...groqStatus,status:"Groq analyzing live market",lastAttemptAt:new Date().toISOString(),lastError:null};
@@ -1450,7 +1459,7 @@ async function runGroqPaperDecision() {
     const direction=["YES","NO","NEUTRAL"].includes(String(parsed.direction||"").toUpperCase())?String(parsed.direction).toUpperCase():(probability>=55?"YES":probability<=45?"NO":"NEUTRAL");
     const confidence=Math.max(0,Math.min(100,Number(parsed.confidence)||0));
     const clean=v=>String(v||"").replace(/[<>]/g,"").slice(0,240);
-    const forecast={ticker,model:GROQ_MODEL,createdAt:new Date().toISOString(),xrpPrice:price,strike,
+    const forecast={ticker,model:GROQ_MODEL,createdAt:new Date().toISOString(),decisionNumber:groqJournal.predictions.filter(p=>p.ticker===ticker).length+1,decisionType:previousDecision?"chart-update":"initial",xrpPrice:price,strike,
       yesProbability:Number(probability.toFixed(1)),direction,confidence,
       rationale:clean(parsed.rationale),dataWarning:clean(parsed.dataWarning),orderbookTrusted:bookTrusted,
       result:null,tradeStatus:"No paper trade opened"};
