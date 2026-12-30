@@ -164,7 +164,7 @@ function paperStats() {
   const closed = paperJournal.trades.filter(t => t.status === "settled");
   const wins = closed.filter(t => t.pnl > 0).length;
   const losses = closed.filter(t => t.pnl < 0).length;
-  const pnl = closed.reduce((sum, t) => sum + Number(t.pnl || 0), 0);
+  const pnl = closed.reduce((sum, t) => sum + Number(t.pnl || 0), 0);\n  const strategyBreakdown = ["conservative","balanced","aggressive"].map(id => { const rows=closed.filter(t=>t.strategyId===id); const wins=rows.filter(t=>t.pnl>0).length; return { id, trades:paperJournal.trades.filter(t=>t.strategyId===id).length, settled:rows.length, wins, losses:rows.filter(t=>t.pnl<0).length, winRate:rows.length?wins/rows.length*100:null, netPnl:Number(rows.reduce((sum,t)=>sum+Number(t.pnl||0),0).toFixed(4)) }; });\n  let equity=0, peak=0, maxDrawdown=0; for (const t of closed.sort((a,b)=>Date.parse(a.settledAt)-Date.parse(b.settledAt))) { equity+=Number(t.pnl||0); peak=Math.max(peak,equity); maxDrawdown=Math.max(maxDrawdown,peak-equity); }
   const daily = {};
   for (const trade of closed) {
     const day = (trade.settledAt || trade.enteredAt || "").slice(0, 10);
@@ -175,98 +175,89 @@ function paperStats() {
     daily[day].pnl += Number(trade.pnl || 0);
   }
   return {
-    strategy: "momentum-confirmation-v1", mode: "paper-only",
+    strategy: "3-profile-momentum-v2", mode: "paper-only",
     total: paperJournal.trades.length,
     pending: paperJournal.trades.filter(t => t.status === "pending").length,
     settled: closed.length, wins, losses,
     winRate: closed.length ? wins / closed.length * 100 : null,
     grossPnl: Number(pnl.toFixed(4)),
-    feeNote: "Simulated gross P/L; exchange fees and slippage are not included.",
-    updatedAt: paperJournal.updatedAt,
+    feeNote: "Net simulated P/L includes modeled 1¢ slippage and 2¢ fee per contract; market impact not modeled.",
+    updatedAt: paperJournal.updatedAt, strategyBreakdown, maxDrawdown:Number(maxDrawdown.toFixed(4)),
     daily: Object.values(daily).sort((a, b) => a.date.localeCompare(b.date)).slice(-14)
   };
 }
 function evaluatePaperEntry() {
-  const price = Number(latest.cfPrice);
-  const strike = Number(latest.strike);
-  const time = Number(latest.cfTimestamp);
-  // Build benchmark history even when Kalshi's book is crossed or syncing.
-  if (!Number.isFinite(price) || !Number.isFinite(strike) || !Number.isFinite(time) ||
-      !latest.marketTicker) return;
+  const price = Number(latest.cfPrice), strike = Number(latest.strike), time = Number(latest.cfTimestamp);
+  if (!Number.isFinite(price) || !Number.isFinite(strike) || !Number.isFinite(time) || !latest.marketTicker) return;
   const last = paperHistory[paperHistory.length - 1];
   if (!last || time > last.time) paperHistory.push({ time, price });
   while (paperHistory.length && time - paperHistory[0].time > 600000) paperHistory.shift();
   saveXrpHistory();
-
   const ticker = latest.marketTicker;
   const reason = (code, detail = "") => {
     const now = Date.now();
-    if (!paperStatus.lastReasonAt || now - paperStatus.lastReasonAt > 30000 ||
-        paperStatus.lastReasonCode !== code) {
-      console.log("PAPER WAIT:", code, detail);
-      paperStatus.lastReasonAt = now;
-      paperStatus.lastReasonCode = code;
+    if (!paperStatus.lastReasonAt || now - paperStatus.lastReasonAt > 30000 || paperStatus.lastReasonCode !== code) {
+      console.log("PAPER WAIT:", code, detail); paperStatus.lastReasonAt = now; paperStatus.lastReasonCode = code;
     }
   };
-  if (paperJournal.trades.some(t => t.ticker === ticker)) {
-    paperStatus.lastSignal = "Already traded this contract";
-    return;
-  }
   const baseline = seconds => {
     const point = [...paperHistory].reverse().find(p => p.time <= time - seconds * 1000);
     return point ? (price / point.price - 1) * 100 : null;
   };
   const oneMin = baseline(60), fiveMin = baseline(300);
+  paperStatus.lastSignal = "Research strategies evaluating live tick";
   if (oneMin === null || fiveMin === null) {
     paperStatus.lastSignal = "Warming up 1m / 5m history";
-    reason("warming-history", "waiting for 5 minutes of timestamped XRP ticks");
-    return;
+    reason("warming-history", "waiting for 5 minutes of timestamped XRP ticks"); return;
   }
   const closeAt = latest.marketCloseTime ? Date.parse(latest.marketCloseTime) : NaN;
   const remaining = Number.isFinite(closeAt) ? (closeAt - Date.now()) / 1000 : NaN;
   if (!Number.isFinite(remaining) || remaining < 90 || remaining > 840) {
-    paperStatus.lastSignal = "Outside entry window";
-    reason("time-window", "seconds left=" + Math.round(remaining));
-    return;
+    paperStatus.lastSignal = "Outside entry window"; reason("time-window", "seconds left=" + Math.round(remaining)); return;
   }
-  let side = null;
-  if (price > strike && oneMin > 0.005 && fiveMin > 0.01) side = "yes";
-  if (price < strike && oneMin < -0.005 && fiveMin < -0.01) side = "no";
-  if (!side) {
-    paperStatus.lastSignal = "No momentum-confirmed edge";
-    reason("no-edge", "price/strike and 1m/5m momentum not aligned");
-    return;
+  const bookTrusted = !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync");
+  const profiles = [
+    { id:"conservative", label:"Conservative", one:0.012, five:0.025, gap:0.00008, maxSpread:0.08 },
+    { id:"balanced", label:"Balanced", one:0.005, five:0.01, gap:0.00004, maxSpread:0.12 },
+    { id:"aggressive", label:"Aggressive", one:0.002, five:0.004, gap:0.00002, maxSpread:0.15 }
+  ];
+  let entered = 0, evaluated = 0;
+  for (const profile of profiles) {
+    const already = paperJournal.trades.some(t => t.ticker === ticker && t.strategyId === profile.id);
+    if (already) continue;
+    evaluated++;
+    let side = null;
+    const strikeGap = Math.abs(price - strike) / strike;
+    if (price > strike && oneMin >= profile.one && fiveMin >= profile.five && strikeGap >= profile.gap) side = "yes";
+    if (price < strike && oneMin <= -profile.one && fiveMin <= -profile.five && strikeGap >= profile.gap) side = "no";
+    if (!side) continue;
+    const liveAsk = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
+    const liveBid = side === "yes" ? Number(latest.yesBid) : Number(latest.noBid);
+    if (!bookTrusted || !Number.isFinite(liveAsk) || !Number.isFinite(liveBid) ||
+        liveAsk <= 0.01 || liveAsk >= 0.99 || liveBid <= 0 || liveBid >= liveAsk ||
+        liveAsk - liveBid > profile.maxSpread) continue;
+    // Conservative execution assumptions: cross at the current ask, then add 1¢
+    // simulated slippage and 2¢ fee per contract. Never fill on a bad book.
+    const slippage = 0.01, fee = 0.02;
+    const entryPrice = Math.min(0.99, liveAsk + slippage);
+    const trade = {
+      id:ticker + ":" + profile.id + ":" + Date.now(), ticker, side, contracts:1,
+      strategyId:profile.id, strategy:profile.label + " · momentum-v2",
+      entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(liveAsk.toFixed(4)),
+      slippage, fee, enteredAt:new Date().toISOString(), benchmarkAtEntry:price, strike,
+      fillSource:"kalshi-derived-ask+1c-slippage", bookTrustedAtEntry:bookTrusted,
+      oneMinChangePct:Number(oneMin.toFixed(5)), fiveMinChangePct:Number(fiveMin.toFixed(5)),
+      secondsToCloseAtEntry:Math.round(remaining), status:"pending", pnl:null, grossPnl:null, result:null,
+      lifecycle:[{stage:"signal",at:new Date().toISOString(),detail:side.toUpperCase()+" · "+profile.label},
+        {stage:"entry",at:new Date().toISOString(),detail:"Simulated ask fill + 1¢ slippage; fee 2¢"}]
+    };
+    paperJournal.trades.push(trade); paperJournal.trades = paperJournal.trades.slice(-5000);
+    savePaperJournal(); paperStatus.entries++; paperStatus.lastEntryAt=trade.enteredAt; entered++;
+    console.log("PAPER ENTRY:",JSON.stringify(trade));
   }
-  // Only simulate fills from a current, internally consistent Kalshi book.
-  // Never invent a 50-cent price: if book data is bad or unavailable, skip.
-  const bookTrusted = !orderbookNeedsSnapshot &&
-    !latest.errors.includes("Order book crossed or out of sync");
-  const liveAsk = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
-  const liveBid = side === "yes" ? Number(latest.yesBid) : Number(latest.noBid);
-  if (!bookTrusted || !Number.isFinite(liveAsk) || !Number.isFinite(liveBid) ||
-      liveAsk <= 0.01 || liveAsk >= 0.99 || liveBid <= 0 ||
-      liveBid >= liveAsk || liveAsk - liveBid > 0.15) {
-    paperStatus.lastSignal = "Signal found · waiting for valid Kalshi quotes";
-    reason("untrusted-book", "no realistic paper fill; invalid, crossed, missing, or wide market quotes");
-    return;
-  }
-  const fillSource = "kalshi-derived-ask";
-  const ask = liveAsk;
-  const trade = {
-    id: ticker + ":" + Date.now(), ticker, side, contracts: 1,
-    entryPrice: Number(ask.toFixed(4)), enteredAt: new Date().toISOString(),
-    benchmarkAtEntry: price, strike, fillSource, bookTrustedAtEntry: bookTrusted,
-    oneMinChangePct: Number(oneMin.toFixed(5)), fiveMinChangePct: Number(fiveMin.toFixed(5)),
-    secondsToCloseAtEntry: Math.round(remaining),
-    strategy: "momentum-confirmation-v1", status: "pending", pnl: null, result: null
-  };
-  paperJournal.trades.push(trade);
-  paperJournal.trades = paperJournal.trades.slice(-5000);
-  savePaperJournal();
-  paperStatus.entries++;
-  paperStatus.lastEntryAt = trade.enteredAt;
-  paperStatus.lastSignal = "PAPER " + side.toUpperCase() + " entered at " + ask.toFixed(3);
-  console.log("PAPER ENTRY:", JSON.stringify(trade));
+  paperStatus.lastSignal = entered ? "Paper entries: "+entered+" strategy profile(s)" :
+    "No valid entry · "+(bookTrusted ? "strategy conditions or spread filters not met" : "book untrusted");
+  if (!entered) reason(bookTrusted ? "no-edge" : "untrusted-book", "profile candidates="+evaluated+"; filters deliberately prevent weak or unrealistic fills");
 }
 async function settlePaperTrades() {
   const pending = paperJournal.trades.filter(t => t.status === "pending");
@@ -282,8 +273,11 @@ async function settlePaperTrades() {
       trade.result = result;
       trade.status = "settled";
       trade.settledAt = new Date().toISOString();
-      trade.pnl = Number((won ? 1 - trade.entryPrice : -trade.entryPrice).toFixed(4));
-      console.log("PAPER SETTLED:", trade.ticker, trade.side, result, trade.pnl);
+      trade.grossPnl = Number((won ? 1 - trade.entryPrice : -trade.entryPrice).toFixed(4));
+      trade.pnl = Number((trade.grossPnl - Number(trade.fee || 0)).toFixed(4));
+      trade.lifecycle = [...(trade.lifecycle || []), { stage:"settlement", at:trade.settledAt,
+        detail:"Official Kalshi result="+result+" · net simulated P/L after fee" }];
+      console.log("PAPER SETTLED:", trade.ticker, trade.strategyId, trade.side, result, trade.pnl);
       savePaperJournal();
     } catch (error) { console.error("Paper settlement check failed:", error.message); }
   }
@@ -1020,7 +1014,7 @@ app.get("/api/paper-status", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({
     ...paperStatus,
-    tradesRecorded: paperJournal.trades.length,
+    tradesRecorded: paperJournal.trades.length,\n    strategies: ["conservative","balanced","aggressive"],\n    lifecycle: "signal→entry→official settlement",
     pending: paperJournal.trades.filter(t => t.status === "pending").length,
     settled: paperJournal.trades.filter(t => t.status === "settled").length,
     historyPoints: paperHistory.length,
