@@ -983,13 +983,15 @@ async function updateForecastStats() {
 
 async function updatePaperStats() {
   try {
-    const [statsResponse, tradesResponse] = await Promise.all([
+    const [statsResponse, tradesResponse, statusResponse] = await Promise.all([
       fetch("/api/paper-stats", { cache: "no-store" }),
-      fetch("/api/paper-trades", { cache: "no-store" })
+      fetch("/api/paper-trades", { cache: "no-store" }),
+      fetch("/api/paper-status", { cache: "no-store" })
     ]);
-    if (!statsResponse.ok || !tradesResponse.ok) throw new Error("Paper journal unavailable");
+    if (!statsResponse.ok || !tradesResponse.ok || !statusResponse.ok) throw new Error("Paper journal/status unavailable");
     const stats = await statsResponse.json();
     const recent = await tradesResponse.json();
+    const bot = await statusResponse.json();
     $("paperTotal").textContent = stats.total;
     $("paperWinRate").textContent = stats.winRate === null ? "--" : stats.winRate.toFixed(1) + "%";
     $("paperPending").textContent = stats.pending;
@@ -997,7 +999,14 @@ async function updatePaperStats() {
     $("paperLosses").textContent = stats.losses;
     $("paperPnl").textContent = (stats.grossPnl >= 0 ? "+$" : "-$") + Math.abs(stats.grossPnl).toFixed(2);
     $("paperPnl").className = "value " + (stats.grossPnl >= 0 ? "green" : "red");
-    $("paperNote").textContent = stats.feeNote + " Strategy: " + stats.strategy + ". Journal saved on server while its free instance is running; free-tier restarts/sleep can erase local-file history.";
+    const tickAge = bot.lastXrpTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(bot.lastXrpTickAt)) / 1000)) : null;
+    const liveState = "BOT " + (bot.enabled ? "ACTIVE" : "DISABLED") +
+      " · " + (bot.lastSignal || "Waiting for signal") +
+      " · History " + bot.historyPoints + "/300+ pts" +
+      " · Feed " + (tickAge === null ? "unknown" : tickAge + "s old") +
+      " · Kalshi book " + (bot.bookTrusted ? "trusted" : "syncing/untrusted") +
+      " · Entries this process " + bot.entries;
+    $("paperNote").textContent = liveState + ". " + stats.feeNote + " Strategy: " + stats.strategy + ". Render free-tier restarts may erase local-file journal history.";
     const days = stats.daily || [];
     if (!days.length) {
       $("paperChart").innerHTML = '<div class="muted">No settled trades to chart yet.</div>';
