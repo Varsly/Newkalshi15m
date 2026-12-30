@@ -1149,7 +1149,11 @@ function syncTopTickTrend(){
  $("topTrendMeterFill").style.width=score+"%"; $("topTrendMeterFill").style.background=signal.className.includes("green")?"#36e0a1":signal.className.includes("red")?"#ff6c79":"#ffc857";
 }
 
+let quickPanelUpdateInFlight = false;
 async function updateQuickPanel() {
+  // Do not let slow optional AI/diagnostic requests pile up and overwrite newer snapshots.
+  if (quickPanelUpdateInFlight) return;
+  quickPanelUpdateInFlight = true;
   const safeFetch = (url) => fetch(url, { cache: "no-store", signal: AbortSignal.timeout(7000) });
   try {
     const [statusR, statsR, botR, groqR, groqStatsR, shadowR, bookR, recoveryR, diagnosticsResponse] = await Promise.all([
@@ -1278,11 +1282,13 @@ async function updateQuickPanel() {
       (groq.retryAfter ? " · Retry after " + new Date(groq.retryAfter).toLocaleTimeString() : "");
   } catch (error) {
     const msg = "Dashboard API timeout/error: " + (error && error.message ? error.message : "request failed") + " · retrying";
-    ["quickBot","diagnosticOverall","groqState","shadowModelDirection"].forEach(id => { const el=$(id); if(el && /Checking|WAITING/.test(el.textContent)) el.textContent="API retrying"; });
+    ["quickBot","diagnosticOverall","groqState","shadowModelDirection"].forEach(id => { const el=$(id); if(el) el.textContent="API retrying"; });
     $("quickActivity").textContent = msg;
     $("diagnosticSummary").textContent = msg;
     $("groqForecast").textContent = msg;
     $("shadowModelWarning").textContent = msg;
+  } finally {
+    quickPanelUpdateInFlight = false;
   }
 }
 
