@@ -188,6 +188,34 @@ function paperStats() {
     daily: Object.values(daily).sort((a, b) => a.date.localeCompare(b.date)).slice(-14)
   };
 }
+// SELF-LEARNING PAPER STRATEGY: update only from officially settled, non-calibration outcomes.
+// Bayesian shrinkage + recent sample; minimum sample prevents one lucky/unlucky trade steering the bot.
+function adaptiveLearning() {
+  const profiles = ["conservative", "balanced", "aggressive"];
+  const report = {};
+  for (const id of profiles) {
+    const rows = paperJournal.trades.filter(t => t.strategyId === id && t.status === "settled" &&
+      !t.calibrationMode && (t.result === "yes" || t.result === "no"))
+      .sort((a,b) => Date.parse(a.settledAt || a.enteredAt) - Date.parse(b.settledAt || b.enteredAt))
+      .slice(-40);
+    const wins = rows.filter(t => t.side === t.result).length;
+    // Beta(5,5) prior pulls small samples toward 50%; recent 40 trades are the learning window.
+    const posteriorWinRate = (wins + 5) / (rows.length + 10);
+    const ready = rows.length >= 12;
+    // Poor evidence tightens required momentum; good evidence may loosen it modestly.
+    // Hard bounds keep adaptation from changing the strategy into a reckless one.
+    const multiplier = !ready ? 1 : Math.max(0.80, Math.min(1.25,
+      1 + (0.52 - posteriorWinRate) * 1.8));
+    report[id] = { settledSample: rows.length, wins, losses: rows.length - wins,
+      posteriorWinRate: Number((posteriorWinRate * 100).toFixed(1)),
+      learningActive: ready, thresholdMultiplier: Number(multiplier.toFixed(3)),
+      state: !ready ? "collecting outcomes" : multiplier > 1.05 ? "tightening after weak results" :
+        multiplier < 0.95 ? "carefully loosening after positive results" : "near baseline" };
+  }
+  return { enabled: true, method: "settlement-feedback-v1", minimumSample: 12,
+    window: "up to 40 most recent settled trades per profile", profiles: report,
+    note: "Only official Kalshi settlement results from non-calibration trades count. Small samples are shrunk toward 50%; thresholds are bounded ±20–25%. Paper-only; no automatic real-money orders." };
+}
 function evaluatePaperEntry() {
   const price = Number(latest.cfPrice), strike = Number(latest.strike), time = Number(latest.cfTimestamp);
   if (!Number.isFinite(price) || !Number.isFinite(strike) || !Number.isFinite(time) || !latest.marketTicker) return;
@@ -227,6 +255,8 @@ function evaluatePaperEntry() {
     { id:"balanced", label:"Balanced", one:calibrationMode ? 0.00015 : 0.0030, five:calibrationMode ? 0.0003 : 0.0060, gap:calibrationMode ? 0 : 0.000025, maxSpread:0.180 },
     { id:"aggressive", label:"Aggressive", one:calibrationMode ? 0.00005 : 0.0008, five:calibrationMode ? 0.0001 : 0.0015, gap:calibrationMode ? 0 : 0.000008, maxSpread:0.250 }
   ];
+  const learning = adaptiveLearning();
+  for (const profile of profiles) { const m = learning.profiles[profile.id].thresholdMultiplier; profile.one *= m; profile.five *= m; }
   let entered = 0, evaluated = 0;
   for (const profile of profiles) {
     const already = paperJournal.trades.some(t => t.ticker === ticker && t.strategyId === profile.id);
@@ -1040,6 +1070,7 @@ app.get("/api/paper-status", (req, res) => {
     bookTrusted: !orderbookNeedsSnapshot
   });
 });
+app.get("/api/paper-learning", (req, res) => { res.set("Cache-Control", "no-store"); res.json(adaptiveLearning()); });
 app.get("/api/paper-stats", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(paperStats());
