@@ -318,6 +318,8 @@ h1 {
 <div class="card">
   <div class="label">XRP Paper Trader · Experimental v1</div>
   <div class="subtitle" style="margin-top:6px">Simulated only · one contract per market · settles against Kalshi's official result</div>
+  <div class="value yellow" id="paperBotStatus" style="margin:12px 0">BOT STATUS: CHECKING LIVE FEED…</div>
+  <div class="subtitle" id="paperBotActivity">Paper-only engine · signals evaluated continuously · no real orders</div>
   <div class="paper-stats">
     <div class="paper-stat"><div class="label">Trades</div><div class="value" id="paperTotal">0</div></div>
     <div class="paper-stat"><div class="label">Win rate</div><div class="value" id="paperWinRate">--</div></div>
@@ -1013,6 +1015,10 @@ async function updatePaperStats() {
     $("paperPnl").textContent = (stats.grossPnl >= 0 ? "+$" : "-$") + Math.abs(stats.grossPnl).toFixed(2);
     $("paperPnl").className = "value " + (stats.grossPnl >= 0 ? "green" : "red");
     const tickAge = bot.lastXrpTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(bot.lastXrpTickAt)) / 1000)) : null;
+    const botFresh = tickAge !== null && tickAge <= 15;
+    $("paperBotStatus").textContent = bot.enabled && botFresh ? "BOT RUNNING · " + (bot.entries > 0 ? "PAPER ENTRIES RECORDED" : "MONITORING FOR ENTRY SIGNALS") : bot.enabled ? "BOT WAITING · LIVE FEED STALE" : "BOT DISABLED";
+    $("paperBotStatus").className = "value " + (bot.enabled && botFresh ? "green" : "yellow");
+    $("paperBotActivity").textContent = (bot.lastSignal || "Waiting for signal") + " · Current market " + (bot.ticker || "not selected") + " · " + bot.entries + " entries since this process started" + (bot.lastEntryAt ? " · Last entry " + new Date(bot.lastEntryAt).toLocaleTimeString() : " · No entry recorded this process");
     const liveState = "BOT " + (bot.enabled ? "ACTIVE" : "DISABLED") +
       " · " + (bot.lastSignal || "Waiting for signal") +
       " · History " + bot.historyPoints + "/300+ pts" +
