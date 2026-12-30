@@ -1086,6 +1086,15 @@ async function updateQuickPanel() {
     const bot = await botR.json();
     const groq = await groqR.json();
     const groqStats = await groqStatsR.json();
+    // The compact dashboard owns the header heartbeat; legacy detailed polling is disabled here.
+    const header = $("connection");
+    const headerDot = $("dot");
+    if (header && headerDot) {
+      const benchmarkAge = status.cfTimestamp ? Date.now() - Number(status.cfTimestamp) : Infinity;
+      const benchmarkFresh = benchmarkAge >= -30000 && benchmarkAge <= 15000;
+      header.textContent = !status.connected ? "Disconnected · reconnecting" : benchmarkFresh ? "Connected · XRP live" : status.cfTimestamp ? "Connected · XRP feed stale" : "Connected · waiting for XRP feed";
+      headerDot.style.color = !status.connected ? "#ff5252" : benchmarkFresh ? "#36e0a1" : "#ffc857";
+    }
     const age = bot.lastXrpTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(bot.lastXrpTickAt)) / 1000)) : null;
     const fresh = age !== null && age <= 20;
     $("quickBot").textContent = bot.enabled && fresh ? (bot.entries > 0 ? "Running · traded" : "Running · watching") : bot.enabled ? "Feed stale" : "Disabled";
