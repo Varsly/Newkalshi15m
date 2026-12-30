@@ -169,6 +169,7 @@ h1 {
 .container > .card { display:none; }
 #quickPanel { display:block !important; }
 body.show-details .container > .card:not(#quickPanel) { display:block; }
+.top-trend-card{background:#0b1321;border:1px solid #26344b;border-radius:12px;padding:15px;margin-top:12px}.top-trend-row{display:flex;justify-content:space-between;align-items:center;gap:8px}.top-trend-signal{font-size:24px;font-weight:800;margin:8px 0}.top-trend-strength{font-size:12px;color:#899bb8}.trend-meter{height:6px;background:#26344b;border-radius:5px;overflow:hidden;margin:10px 0}.trend-meter div{height:100%;width:0;background:#ffc857;transition:width .3s}
 .quick-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px; }
 .quick-tile { background:#0b1321; border:1px solid #26344b; border-radius:11px; padding:14px; min-width:0; }
 .quick-tile .value { font-size:22px; }
@@ -191,7 +192,8 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
   </div>
 </header>
 <div class="card" id="quickPanel">
-  <div class="label">Bot quick overview</div>
+  <div class="label">Bot quick overview</div>\n  <div class="top-trend-card"><div class="label">Tick-chart directional trend · live</div><div class="top-trend-row"><div id="topTickTrend" class="top-trend-signal yellow">COLLECTING TICKS</div><div id="topTickStrength" class="top-trend-strength">Strength --</div></div><div class="subtitle" id="topTickEvidence">Trend updates from incoming XRP benchmark ticks, EMA structure and short-term momentum.</div><div class="trend-meter"><div id="topTrendMeterFill"></div></div><div class="subtitle">Strength is a technical score, not a win probability. No signal can be guaranteed accurate.</div></div>
+
   <div class="quick-grid">
     <div class="quick-tile"><div class="label">Bot status</div><div class="value yellow" id="quickBot">Checking…</div></div>
     <div class="quick-tile"><div class="label">XRP price</div><div class="value green" id="quickPrice">---</div></div>
@@ -1080,7 +1082,18 @@ async function updatePaperStats() {
 }
 
 
-async function updateQuickPanel() {
+
+function syncTopTickTrend(){
+ const signal=$("trendDirectionNow"), strength=$("trendStrengthNow"), evidence=$("trendEvidenceNow");
+ if(!signal||!strength||!evidence)return;
+ const label=signal.textContent||"COLLECTING DATA"; const detail=strength.textContent||"Strength waiting";
+ $("topTickTrend").textContent=label; $("topTickTrend").className="top-trend-signal "+(signal.className.includes("green")?"green":signal.className.includes("red")?"red":"yellow");
+ $("topTickStrength").textContent=detail;
+ $("topTickEvidence").textContent=evidence.textContent;
+ const match=detail.match(/(\d+(?:\.\d+)?)\s*%?/); const score=match?Math.min(100,Math.max(0,Number(match[1]))):0;
+ $("topTrendMeterFill").style.width=score+"%"; $("topTrendMeterFill").style.background=signal.className.includes("green")?"#36e0a1":signal.className.includes("red")?"#ff6c79":"#ffc857";
+}
+\nasync function updateQuickPanel() {
   try {
     const [statusR, statsR, botR] = await Promise.all([
       fetch("/api/status", { cache: "no-store" }),
