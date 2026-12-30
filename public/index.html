@@ -212,9 +212,9 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
   <div class="subtitle" id="forecastTiers" style="margin-top:8px">Confidence tiers: awaiting settled forecasts</div>
   <div class="subtitle" id="forecastNote" style="margin-top:8px">Predictions are logged periodically and scored against official Kalshi settlement. Accuracy needs a meaningful sample; this is not a calibrated probability or guaranteed edge.</div>
   <div class="quick-tile" style="margin-top:14px">
-    <div class="label">Groq · independent shadow analyst</div>
+    <div class="label">Groq · autonomous paper trader</div>
     <div class="value yellow" id="groqState">Waiting for API key</div>
-    <div class="subtitle" id="groqForecast" style="margin-top:7px">No forecast recorded yet. This analyst observes and scores predictions; it never places paper or live trades.</div>
+    <div class="subtitle" id="groqForecast" style="margin-top:7px">Waiting for a valid XRP snapshot and GROQ_API_KEY. Groq makes gated paper-only decisions; it never sends live orders.</div>
     <div class="subtitle" id="groqScore" style="margin-top:7px">Accuracy: -- · Settled forecasts: 0 · Free-tier call cap: 90/day</div>
   </div>
 </div>
@@ -1076,7 +1076,7 @@ async function updateQuickPanel() {
     $("groqForecast").textContent = gf
       ? gf.direction + " · YES " + Number(gf.yesProbability).toFixed(1) + "% · confidence " + gf.confidence + "% · " + (gf.result ? "settled " + gf.result.toUpperCase() : "awaiting settlement") + " · " + (gf.rationale || "No rationale")
       : (groq.lastError ? "Last error: " + groq.lastError : "Waiting for a valid live XRP snapshot and GROQ_API_KEY.");
-    $("groqScore").textContent = "Accuracy: " + (groqStats.accuracy == null ? "--" : groqStats.accuracy.toFixed(1) + "%") +
+    $("groqScore").textContent = "Directional accuracy: " + (groqStats.accuracy == null ? "--" : groqStats.accuracy.toFixed(1) + "%") +
       " · Settled: " + groqStats.resolved + " · Pending: " + groqStats.pending +
       " · Calls today: " + groqStats.callsToday + "/" + groqStats.dailyCallCap;
   } catch (error) {
