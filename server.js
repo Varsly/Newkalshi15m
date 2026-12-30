@@ -851,7 +851,13 @@ async function refreshActiveMarket() {
 
     latest.marketTicker = newTicker;
     latest.marketStatus = market.status;
-    latest.strike = market.floor_strike ?? null;
+    const strikeResolution = resolveMarketStrike(market);
+
+    latest.strike = strikeResolution.strike;
+
+    latest.strikeSource = strikeResolution.source;
+
+    latest.strikeReason = strikeResolution.reason;
     latest.strikeType = market.strike_type ?? null;
     latest.strikeUpdatedAt = Date.now();
     latest.marketCloseTime = market.close_time ?? null;
@@ -944,7 +950,16 @@ function connect() {
         latest.marketTicker = market.ticker;
         latest.marketStatus = market.status;
 
-        latest.strike = market.floor_strike ?? null;
+        const strikeResolution = resolveMarketStrike(market);
+
+
+        latest.strike = strikeResolution.strike;
+
+
+        latest.strikeSource = strikeResolution.source;
+
+
+        latest.strikeReason = strikeResolution.reason;
         latest.strikeType = market.strike_type ?? null;
         latest.strikeUpdatedAt = Date.now();
         latest.marketCloseTime = market.close_time ?? null;
