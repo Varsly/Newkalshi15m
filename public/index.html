@@ -209,6 +209,39 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
  #livePriceChart{height:220px}
 }
 
+
+.ai-lab{padding:20px!important;background:linear-gradient(145deg,#0c1725,#08111c)!important;border-color:#263950!important;overflow:hidden}
+.ai-lab-head,.ai-main-row,.ai-chart-head,.ai-chart-legend{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ai-lab-title{font-size:19px;font-weight:800;letter-spacing:-.3px;margin-top:7px;color:#e8f1ff}
+.ai-live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#35d6a2;box-shadow:0 0 12px #35d6a280;margin-left:7px;vertical-align:middle}
+.ai-live-label{font-size:9px;font-weight:700;letter-spacing:1px;color:#54cfa9;vertical-align:middle}
+.ai-tag{font-size:9px;letter-spacing:1px;font-weight:800;color:#8ca6c4;border:1px solid #2a4058;background:#101e2d;padding:6px 8px;border-radius:6px}
+.ai-main-row{padding:20px 0 16px}
+.ai-direction-label,.ai-chart-head,.ai-detail-label{font-size:10px;font-weight:800;letter-spacing:1.2px;color:#7f96b2}
+.ai-direction{font-size:27px;font-weight:900;letter-spacing:-.6px;color:#ffc857;margin-top:6px}
+.ai-direction span{font-size:18px;color:#7f96b2}
+.ai-confidence{font-size:11px;color:#8fa4bd;margin-top:5px}
+.ai-ring{width:82px;height:82px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#35d6a2 0deg,#23364b 0deg);position:relative;flex:none}
+.ai-ring:before{content:"";position:absolute;inset:7px;background:#0b1623;border-radius:50%}
+.ai-ring>div{z-index:1;text-align:center}.ai-ring strong{display:block;font-size:22px;color:#e8f4ff}.ai-ring small{font-size:8px;color:#8fa4bd;letter-spacing:1px}
+.ai-prob-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ai-prob{display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:10px;padding:12px;border:1px solid}
+.ai-prob.yes{background:#0c2526;border-color:#1c5d50}.ai-prob.no{background:#281723;border-color:#633348}
+.ai-prob b{display:block;font-size:12px;letter-spacing:1px}.ai-prob.yes b,.ai-prob.yes strong{color:#42d7aa}.ai-prob.no b,.ai-prob.no strong{color:#ff718c}
+.ai-prob small{display:block;font-size:8px;color:#8fa4bd;margin-top:4px}.ai-prob strong{font-size:23px;font-weight:900}
+.ai-chart-panel{margin-top:14px;background:#07101a;border:1px solid #1e3044;border-radius:11px;padding:13px}
+.ai-chart-head{font-size:9px}.ai-chart-head span:last-child{font-size:9px;color:#647b97;letter-spacing:0;font-weight:500;text-align:right}
+#shadowProbabilityChart{width:100%;height:130px;display:block;margin-top:10px}
+.ai-chart-legend{justify-content:flex-start;font-size:9px;color:#8197b1;gap:16px;margin-top:2px}
+.ai-chart-legend span{display:flex;align-items:center;gap:6px}.ai-legend-line{width:16px;height:2px;background:#35d6a2;display:inline-block}.ai-legend-dash{width:16px;border-top:1px dashed #7f96b2;display:inline-block}
+.ai-model-detail{margin-top:14px;padding:12px;background:#0a1420;border-radius:9px;border:1px solid #1c2c40}
+.ai-detail-label{font-size:9px}.ai-model-detail #shadowModelForecast{font-size:11px;line-height:1.6;color:#a4b5ca;margin-top:7px}
+.ai-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.ai-metrics>div{background:#0a1420;border:1px solid #1c2c40;border-radius:8px;padding:10px;min-width:0}
+.ai-metrics small{display:block;font-size:8px;color:#748ba6;letter-spacing:.7px}.ai-metrics b{display:block;font-size:16px;color:#dce8f7;margin-top:6px}
+.ai-score-line{font-size:10px;color:#8197b1;margin-top:10px}.ai-disclaimer{font-size:10px;line-height:1.5;color:#647b97;margin-top:8px}
+@media(max-width:480px){.ai-lab{padding:14px!important}.ai-lab-title{font-size:16px}.ai-ring{width:70px;height:70px}.ai-prob{padding:10px}.ai-prob strong{font-size:20px}.ai-metrics b{font-size:14px}.ai-chart-head span:last-child{max-width:110px}}
+
 </style>
 </head>
 
@@ -268,26 +301,16 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
     <div class="subtitle" id="groqScore" style="margin-top:7px">Accuracy: -- · Settled forecasts: 0</div>
     <div class="subtitle" id="groqHealth" style="margin-top:7px">Status details will appear here.</div>
   </div>
-  <div class="quick-tile" style="margin-top:14px">
-    <div class="label">AI model lab · shadow ensemble</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
-      <div id="shadowYesTile" style="border:2px solid #1eaa80;background:rgba(30,170,128,.10);border-radius:12px;padding:14px 10px;text-align:center">
-        <div style="font-size:15px;font-weight:800;letter-spacing:1px;color:#35d6a2">▲ YES</div>
-        <div style="font-size:12px;color:#91a4b8;margin-top:4px">ABOVE STRIKE</div>
-        <div id="shadowYesPercent" style="font-size:29px;font-weight:900;color:#35d6a2;margin-top:10px">--%</div>
-        <div id="shadowYesStatus" style="font-size:12px;color:#91a4b8;margin-top:5px">Waiting for model</div>
-      </div>
-      <div id="shadowNoTile" style="border:2px solid #d65370;background:rgba(214,83,112,.10);border-radius:12px;padding:14px 10px;text-align:center">
-        <div style="font-size:15px;font-weight:800;letter-spacing:1px;color:#ff718c">▼ NO</div>
-        <div style="font-size:12px;color:#91a4b8;margin-top:4px">BELOW STRIKE</div>
-        <div id="shadowNoPercent" style="font-size:29px;font-weight:900;color:#ff718c;margin-top:10px">--%</div>
-        <div id="shadowNoStatus" style="font-size:12px;color:#91a4b8;margin-top:5px">Waiting for model</div>
-      </div>
-    </div>
-    <div class="subtitle" id="shadowModelForecast" style="margin-top:10px">Fast momentum (30s/90s) · RSI(9) fast · price action (5s/15s impulse + 15s range) · MACD (6/13/5) · mean reversion · top-3 order flow · market-implied benchmark</div>
-    <div class="subtitle" id="shadowModelScore" style="margin-top:7px">Settled: 0 · Brier: -- · Accuracy: --</div>
-    <div class="subtitle" id="shadowModelWarning" style="margin-top:7px">Research only. Untrained and uncalibrated; does not control paper entries.</div>
-  </div>
+  <section class="quick-tile ai-lab" style="margin-top:14px">
+    <div class="ai-lab-head"><div><div class="label">AI MODEL LAB</div><div class="ai-lab-title">Shadow ensemble <span class="ai-live-dot"></span><span class="ai-live-label">LIVE SNAPSHOT</span></div></div><div class="ai-tag">RESEARCH</div></div>
+    <div class="ai-main-row"><div><div class="ai-direction-label">MODEL DIRECTION</div><div id="shadowModelDirection" class="ai-direction">WAITING <span>—</span></div><div id="shadowModelConfidence" class="ai-confidence">Awaiting model snapshot</div></div><div class="ai-ring" id="shadowModelRing"><div><strong id="shadowRingPercent">--</strong><small>YES SCORE</small></div></div></div>
+    <div class="ai-prob-row"><div class="ai-prob yes"><div><b>YES</b><small>ABOVE STRIKE</small></div><strong id="shadowYesPercent">--%</strong></div><div class="ai-prob no"><div><b>NO</b><small>BELOW STRIKE</small></div><strong id="shadowNoPercent">--%</strong></div></div>
+    <div class="ai-chart-panel"><div class="ai-chart-head"><span>PROBABILITY MOMENTUM</span><span id="shadowChartRange">Live · rolling model score</span></div><canvas id="shadowProbabilityChart" height="130" aria-label="AI model YES probability history"></canvas><div class="ai-chart-legend"><span><i class="ai-legend-line"></i>YES probability</span><span><i class="ai-legend-dash"></i>50% neutral</span></div></div>
+    <div class="ai-model-detail"><span class="ai-detail-label">MODEL READOUT</span><div id="shadowModelForecast">Momentum · RSI(9) · fast price action · MACD · mean reversion · order flow · market-implied benchmark</div></div>
+    <div class="ai-metrics"><div><small>SETTLED</small><b id="shadowResolvedMetric">0</b></div><div><small>BRIER SCORE</small><b id="shadowBrierMetric">--</b></div><div><small>DIRECTIONAL ACC.</small><b id="shadowAccuracyMetric">--</b></div></div>
+    <div id="shadowModelScore" class="ai-score-line">Logged: 0 · Settled: 0 · Brier: -- · Accuracy: --</div>
+    <div id="shadowModelWarning" class="ai-disclaimer">Research only · untrained and uncalibrated · does not control paper entries.</div>
+  </section>
   <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
   <div class="subtitle" style="margin-top:8px">Paper trading only · no real-money orders are sent.</div>
 </div>
@@ -354,6 +377,12 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
 <script>
 const $ = id => document.getElementById(id);
 let paperTradeMarkers = [];
+let shadowProbabilityHistory = [];
+function drawShadowProbabilityChart(){
+ const canvas=$("shadowProbabilityChart");if(!canvas)return;const rect=canvas.getBoundingClientRect();if(!rect.width)return;const dpr=window.devicePixelRatio||1;canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(130*dpr);const ctx=canvas.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);const w=rect.width,h=130,p=8;ctx.clearRect(0,0,w,h);
+ [25,50,75].forEach(v=>{const y=h-p-(v/100)*(h-p*2);ctx.beginPath();ctx.setLineDash(v===50?[4,4]:[]);ctx.strokeStyle=v===50?"#536982":"#1b2b3d";ctx.lineWidth=1;ctx.moveTo(p,y);ctx.lineTo(w-p,y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle="#617994";ctx.font="9px sans-serif";ctx.fillText(v+"%",p+2,y-3)});
+ if(shadowProbabilityHistory.length<2){ctx.fillStyle="#617994";ctx.font="11px sans-serif";ctx.fillText("Waiting for model snapshots…",p+30,h/2);return;}const pts=shadowProbabilityHistory;ctx.beginPath();pts.forEach((v,i)=>{const x=p+i*(w-p*2)/(pts.length-1),y=h-p-(v/100)*(h-p*2);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.strokeStyle="#35d6a2";ctx.lineWidth=2.2;ctx.shadowColor="#35d6a2";ctx.shadowBlur=7;ctx.stroke();ctx.shadowBlur=0;const last=pts[pts.length-1,lx=w-p,ly=h-p-(last/100)*(h-p*2);ctx.beginPath();ctx.arc(lx,ly,3.5,0,Math.PI*2);ctx.fillStyle="#b4ffe7";ctx.fill();
+}
 
 function money(value, digits = 4) {
   if (value === null || value === undefined || value === "") return "---";
@@ -1194,6 +1223,17 @@ async function updateQuickPanel() {
     const yesPct = sm && Number.isFinite(Number(sm.yesProbability)) ? Number(sm.yesProbability) : null;
     const noPct = yesPct === null ? null : 100 - yesPct;
     $("shadowYesPercent").textContent = yesPct === null ? "--%" : yesPct.toFixed(1) + "%";
+    if (yesPct !== null) { shadowProbabilityHistory.push(yesPct); if (shadowProbabilityHistory.length > 60) shadowProbabilityHistory.shift(); }
+    $("shadowRingPercent").textContent = yesPct === null ? "--" : Math.round(yesPct) + "%";
+    $("shadowModelRing").style.background = "conic-gradient(#35d6a2 " + (yesPct || 0) + "%, #23364b 0)";
+    $("shadowModelDirection").innerHTML = shadowSide + ' <span>' + (shadowSide === "YES" ? "▲" : shadowSide === "NO" ? "▼" : "—") + '</span>';
+    $("shadowModelDirection").style.color = shadowSide === "YES" ? "#42d7aa" : shadowSide === "NO" ? "#ff718c" : "#ffc857";
+    $("shadowModelConfidence").textContent = shadowPercent === null ? "Awaiting signal confidence" : "Model lean · " + Math.max(shadowPercent, 100-shadowPercent).toFixed(1) + "% side score";
+    $("shadowResolvedMetric").textContent = shadow.resolved ?? 0;
+    $("shadowBrierMetric").textContent = shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(3);
+    $("shadowAccuracyMetric").textContent = shadow.accuracy == null ? "--" : Number(shadow.accuracy).toFixed(1) + "%";
+    $("shadowChartRange").textContent = shadowProbabilityHistory.length + " snapshots · rolling";
+    drawShadowProbabilityChart();
     $("shadowNoPercent").textContent = noPct === null ? "--%" : noPct.toFixed(1) + "%";
     $("shadowYesStatus").textContent = shadowSide === "YES" ? "MODEL LEANS YES" : shadowSide === "NEUTRAL" ? "NO CLEAR LEAN" : "LOWER MODEL SCORE";
     $("shadowNoStatus").textContent = shadowSide === "NO" ? "MODEL LEANS NO" : shadowSide === "NEUTRAL" ? "NO CLEAR LEAN" : "LOWER MODEL SCORE";
