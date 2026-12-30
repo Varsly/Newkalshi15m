@@ -164,6 +164,16 @@ h1 {
   .price { font-size: 30px; }
   .value { font-size: 18px; }
 }
+
+/* Fast glance mode: show the compact live summary first; full analytics are opt-in. */
+.container > .card { display:none; }
+#quickPanel { display:block !important; }
+body.show-details .container > .card:not(#quickPanel) { display:block; }
+.quick-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px; }
+.quick-tile { background:#0b1321; border:1px solid #26344b; border-radius:11px; padding:14px; min-width:0; }
+.quick-tile .value { font-size:22px; }
+.quick-action { border:1px solid #35445d; background:#172438; color:#e8eefb; border-radius:10px; padding:12px 15px; width:100%; font-weight:bold; margin-top:14px; }
+
 </style>
 </head>
 
