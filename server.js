@@ -164,7 +164,9 @@ function paperStats() {
   const closed = paperJournal.trades.filter(t => t.status === "settled");
   const wins = closed.filter(t => t.pnl > 0).length;
   const losses = closed.filter(t => t.pnl < 0).length;
-  const pnl = closed.reduce((sum, t) => sum + Number(t.pnl || 0), 0);\n  const strategyBreakdown = ["conservative","balanced","aggressive"].map(id => { const rows=closed.filter(t=>t.strategyId===id); const wins=rows.filter(t=>t.pnl>0).length; return { id, trades:paperJournal.trades.filter(t=>t.strategyId===id).length, settled:rows.length, wins, losses:rows.filter(t=>t.pnl<0).length, winRate:rows.length?wins/rows.length*100:null, netPnl:Number(rows.reduce((sum,t)=>sum+Number(t.pnl||0),0).toFixed(4)) }; });\n  let equity=0, peak=0, maxDrawdown=0; for (const t of closed.sort((a,b)=>Date.parse(a.settledAt)-Date.parse(b.settledAt))) { equity+=Number(t.pnl||0); peak=Math.max(peak,equity); maxDrawdown=Math.max(maxDrawdown,peak-equity); }
+  const pnl = closed.reduce((sum, t) => sum + Number(t.pnl || 0), 0);
+  const strategyBreakdown = ["conservative","balanced","aggressive"].map(id => { const rows=closed.filter(t=>t.strategyId===id); const wins=rows.filter(t=>t.pnl>0).length; return { id, trades:paperJournal.trades.filter(t=>t.strategyId===id).length, settled:rows.length, wins, losses:rows.filter(t=>t.pnl<0).length, winRate:rows.length?wins/rows.length*100:null, netPnl:Number(rows.reduce((sum,t)=>sum+Number(t.pnl||0),0).toFixed(4)) }; });
+  let equity=0, peak=0, maxDrawdown=0; for (const t of closed.sort((a,b)=>Date.parse(a.settledAt)-Date.parse(b.settledAt))) { equity+=Number(t.pnl||0); peak=Math.max(peak,equity); maxDrawdown=Math.max(maxDrawdown,peak-equity); }
   const daily = {};
   for (const trade of closed) {
     const day = (trade.settledAt || trade.enteredAt || "").slice(0, 10);
@@ -354,7 +356,9 @@ function signedHeaders(pathToSign) {
   }
 
   const keyText = process.env.KALSHI_PRIVATE_KEY
-    ? process.env.KALSHI_PRIVATE_KEY.replace(/\\n/g, "\n")
+    ? process.env.KALSHI_PRIVATE_KEY.replace(/\
+/g, "
+")
     : fs.readFileSync(KEY_PATH, "utf8");
 
   const privateKey = crypto.createPrivateKey(keyText);
@@ -1014,7 +1018,9 @@ app.get("/api/paper-status", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({
     ...paperStatus,
-    tradesRecorded: paperJournal.trades.length,\n    strategies: ["conservative","balanced","aggressive"],\n    lifecycle: "signal→entry→official settlement",
+    tradesRecorded: paperJournal.trades.length,
+    strategies: ["conservative","balanced","aggressive"],
+    lifecycle: "signal→entry→official settlement",
     pending: paperJournal.trades.filter(t => t.status === "pending").length,
     settled: paperJournal.trades.filter(t => t.status === "settled").length,
     historyPoints: paperHistory.length,
