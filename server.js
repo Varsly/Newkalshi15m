@@ -308,11 +308,11 @@ function evaluatePaperEntry() {
     const point = [...paperHistory].reverse().find(p => p.time <= time - seconds * 1000);
     return point ? (price / point.price - 1) * 100 : null;
   };
-  const oneMin = baseline(60), fiveMin = baseline(300);
+  const oneMin = baseline(60), threeMin = baseline(180);
   paperStatus.lastSignal = "Research strategies evaluating live tick";
-  if (oneMin === null || fiveMin === null) {
-    paperStatus.lastSignal = "Warming up 1m / 5m history";
-    reason("warming-history", "waiting for 5 minutes of timestamped XRP ticks"); return;
+  if (oneMin === null || threeMin === null) {
+    paperStatus.lastSignal = "Warming up 1m / 3m history";
+    reason("warming-history", "waiting for 3 minutes of timestamped XRP ticks"); return;
   }
   const closeAt = latest.marketCloseTime ? Date.parse(latest.marketCloseTime) : NaN;
   const remaining = Number.isFinite(closeAt) ? (closeAt - Date.now()) / 1000 : NaN;
@@ -325,12 +325,12 @@ function evaluatePaperEntry() {
   // automatically return to the normal profile thresholds below.
   const calibrationMode = paperJournal.trades.length < 3;
   const profiles = [
-    { id:"conservative", label:"Conservative", one:calibrationMode ? 0.00025 : 0.0108, five:calibrationMode ? 0.0005 : 0.0225, gap:calibrationMode ? 0 : 0.000072, maxSpread:0.088 },
-    { id:"balanced", label:"Balanced", one:calibrationMode ? 0.00015 : 0.0030, five:calibrationMode ? 0.0003 : 0.0060, gap:calibrationMode ? 0 : 0.000025, maxSpread:0.180 },
-    { id:"aggressive", label:"Aggressive", one:calibrationMode ? 0.00005 : 0.0008, five:calibrationMode ? 0.0001 : 0.0015, gap:calibrationMode ? 0 : 0.000008, maxSpread:0.250 }
+    { id:"conservative", label:"Conservative", one:calibrationMode ? 0.00025 : 0.0108, three:calibrationMode ? 0.0005 : 0.0225, gap:calibrationMode ? 0 : 0.000072, maxSpread:0.088 },
+    { id:"balanced", label:"Balanced", one:calibrationMode ? 0.00015 : 0.0030, three:calibrationMode ? 0.0003 : 0.0060, gap:calibrationMode ? 0 : 0.000025, maxSpread:0.180 },
+    { id:"aggressive", label:"Aggressive", one:calibrationMode ? 0.00005 : 0.0008, three:calibrationMode ? 0.0001 : 0.0015, gap:calibrationMode ? 0 : 0.000008, maxSpread:0.250 }
   ];
   const learning = adaptiveLearning();
-  for (const profile of profiles) { const m = learning.profiles[profile.id].thresholdMultiplier; profile.one *= m; profile.five *= m; }
+  for (const profile of profiles) { const m = learning.profiles[profile.id].thresholdMultiplier; profile.one *= m; profile.three *= m; }
   let entered = 0, evaluated = 0;
   for (const profile of profiles) {
     const already = paperJournal.trades.some(t => t.ticker === ticker && t.strategyId === profile.id);
@@ -338,8 +338,8 @@ function evaluatePaperEntry() {
     evaluated++;
     let side = null;
     const strikeGap = Math.abs(price - strike) / strike;
-    if (price > strike && oneMin >= profile.one && fiveMin >= profile.five && strikeGap >= profile.gap) side = "yes";
-    if (price < strike && oneMin <= -profile.one && fiveMin <= -profile.five && strikeGap >= profile.gap) side = "no";
+    if (price > strike && oneMin >= profile.one && threeMin >= profile.three && strikeGap >= profile.gap) side = "yes";
+    if (price < strike && oneMin <= -profile.one && threeMin <= -profile.three && strikeGap >= profile.gap) side = "no";
     // Calibration is deliberately a limited paper-only smoke test. If price
     // is on one side of strike but momentum is mixed, use strike direction
     // as the fallback signal; the trade is tagged calibrationMode in journal.
@@ -365,7 +365,7 @@ function evaluatePaperEntry() {
       entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(quotedEntry.toFixed(4)), riskAdjustmentPct:10, calibrationMode, modeledFill,
       slippage, fee, enteredAt:new Date().toISOString(), benchmarkAtEntry:price, strike,
       fillSource:modeledFill ? "calibration-synthetic-50c+slippage" : "kalshi-derived-ask+1c-slippage", bookTrustedAtEntry:bookTrusted,
-      oneMinChangePct:Number(oneMin.toFixed(5)), fiveMinChangePct:Number(fiveMin.toFixed(5)),
+      oneMinChangePct:Number(oneMin.toFixed(5)), threeMinChangePct:Number(threeMin.toFixed(5)),
       secondsToCloseAtEntry:Math.round(remaining), status:"pending", pnl:null, grossPnl:null, result:null,
       lifecycle:[{stage:"signal",at:new Date().toISOString(),detail:side.toUpperCase()+" · "+profile.label},
         {stage:"entry",at:new Date().toISOString(),detail:modeledFill ? "Calibration-mode synthetic 50¢ fill + 1.1¢ slippage; fee 2¢ (not live quote)" : "Simulated ask fill + 1.1¢ slippage; fee 2¢"}]
