@@ -1176,11 +1176,12 @@ function connect() {
                 message.seq
               );
 
+              const previousSeq = lastOrderbookSeq;
               lastOrderbookSeq = message.seq;
               orderbookNeedsSnapshot = true;
               orderbookRecoveryStats.sequenceGaps++;
               orderbookRecoveryStats.lastSequenceGapAt = new Date().toISOString();
-              recordOrderbookEvent("sequence_gap", { previousSeq: lastOrderbookSeq, receivedSeq: message.seq, expectedSeq });
+              recordOrderbookEvent("sequence_gap", { previousSeq, receivedSeq: message.seq, expectedSeq });
 
               clearOrderbook();
               requestOrderbookSnapshot();
