@@ -64,6 +64,13 @@ function recordOrderbookEvent(type, details = {}) {
   return event;
 }
 let activeCrossRecorded = false;
+try {
+  if (fs.existsSync(ORDERBOOK_EVENTS_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(ORDERBOOK_EVENTS_FILE, "utf8"));
+    if (saved && saved.stats) Object.assign(orderbookRecoveryStats, saved.stats);
+    if (saved && Array.isArray(saved.events)) orderbookRecoveryStats.recentEvents = saved.events.slice(0, 100);
+  }
+} catch (error) { console.error("ORDERBOOK JOURNAL LOAD FAILED:", error.message); }
 let crossedBookSince = null;
 let crossRecoveryTimer = null;
 let lastTrustedBookAt = null;
@@ -1107,8 +1114,8 @@ function connect() {
             message.type === "orderbook_snapshot"
           ) {
             lastOrderbookSeq = message.seq;
-            orderbookRecoveryStats.snapshotsReceived++;
             if (ticker === latest.marketTicker) {
+              orderbookRecoveryStats.snapshotsReceived++;
               orderBook.yes = {};
               orderBook.no = {};
 
