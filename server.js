@@ -1444,6 +1444,8 @@ async function runGroqPaperDecision() {
     }
     const raw=data.choices?.[0]?.message?.content||"";
     const parsed=parseGroqDecision(raw);
+    const probability=Number(parsed.yesProbability);
+    if (!Number.isFinite(probability) || probability < 0 || probability > 100) throw new Error("Groq returned invalid yesProbability");
 
     const direction=["YES","NO","NEUTRAL"].includes(String(parsed.direction||"").toUpperCase())?String(parsed.direction).toUpperCase():(probability>=55?"YES":probability<=45?"NO":"NEUTRAL");
     const confidence=Math.max(0,Math.min(100,Number(parsed.confidence)||0));
