@@ -192,7 +192,8 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
   </div>
 </header>
 <div class="card" id="quickPanel">
-  <div class="label">Bot quick overview</div>\n  <div class="top-trend-card"><div class="label">Tick-chart directional trend · live</div><div class="top-trend-row"><div id="topTickTrend" class="top-trend-signal yellow">COLLECTING TICKS</div><div id="topTickStrength" class="top-trend-strength">Strength --</div></div><div class="subtitle" id="topTickEvidence">Trend updates from incoming XRP benchmark ticks, EMA structure and short-term momentum.</div><div class="trend-meter"><div id="topTrendMeterFill"></div></div><div class="subtitle">Strength is a technical score, not a win probability. No signal can be guaranteed accurate.</div></div>
+  <div class="label">Bot quick overview</div>
+  <div class="top-trend-card"><div class="label">Tick-chart directional trend · live</div><div class="top-trend-row"><div id="topTickTrend" class="top-trend-signal yellow">COLLECTING TICKS</div><div id="topTickStrength" class="top-trend-strength">Strength --</div></div><div class="subtitle" id="topTickEvidence">Trend updates from incoming XRP benchmark ticks, EMA structure and short-term momentum.</div><div class="trend-meter"><div id="topTrendMeterFill"></div></div><div class="subtitle">Strength is a technical score, not a win probability. No signal can be guaranteed accurate.</div></div>
 
   <div class="quick-grid">
     <div class="quick-tile"><div class="label">Bot status</div><div class="value yellow" id="quickBot">Checking…</div></div>
@@ -1093,7 +1094,8 @@ function syncTopTickTrend(){
  const match=detail.match(/(\d+(?:\.\d+)?)\s*%?/); const score=match?Math.min(100,Math.max(0,Number(match[1]))):0;
  $("topTrendMeterFill").style.width=score+"%"; $("topTrendMeterFill").style.background=signal.className.includes("green")?"#36e0a1":signal.className.includes("red")?"#ff6c79":"#ffc857";
 }
-\nasync function updateQuickPanel() {
+
+async function updateQuickPanel() {
   try {
     const [statusR, statsR, botR] = await Promise.all([
       fetch("/api/status", { cache: "no-store" }),
