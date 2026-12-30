@@ -973,10 +973,11 @@ async function updateForecastStats() {
     const tiers = stats.confidenceTiers || [];
     const adaptive = stats.adaptiveCalibration || [];
     $("forecastTiers").textContent = "Observed accuracy by model confidence: " + (tiers.length ? tiers.map(t => t.label + " · " + (t.accuracy === null ? "—" : t.accuracy.toFixed(1) + "%") + " (" + t.samples + ")").join(" | ") : "awaiting settled forecasts") + ".";
-    $("forecastNote").textContent = stats.adaptiveReady
-      ? "Adaptive calibration is eligible by overall sample size. Tier adjustments require 20 resolved samples in that band; suggested confidence is deliberately shrunk halfway toward 50%, capped at 85%. " + stats.note
-      : "Adaptive calibration remains OFF until 30 resolved forecasts overall; each confidence band also needs 20 resolved samples. " + stats.note;
-    $("forecastNote").textContent = stats.note + " Results are subject to small-sample noise and free-tier journal loss.";
+    const eligibleTiers = adaptive.filter(t => t.eligible && t.suggestedConfidence !== null);
+    const adaptiveSummary = stats.adaptiveReady
+      ? "Adaptive calibration is sample-eligible overall; qualifying bands: " + (eligibleTiers.length ? eligibleTiers.map(t => t.label + " suggested " + t.suggestedConfidence.toFixed(1) + "% (observed " + t.accuracy.toFixed(1) + "%, n=" + t.samples + ")").join(" · ") : "none yet") + ". This is a research suggestion only; it does not alter live YES/NO forecasts."
+      : "Adaptive calibration OFF: requires 30 resolved forecasts overall and 20 per confidence band. It does not alter live YES/NO forecasts.";
+    $("forecastNote").textContent = adaptiveSummary + " " + stats.note + " Results are subject to small-sample noise and free-tier journal loss.";
   } catch (error) { $("forecastNote").textContent = "Scorecard: " + error.message; }
 }
 
