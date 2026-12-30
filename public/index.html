@@ -340,6 +340,9 @@ function quote(value) {
 }
 
 async function update() {
+  // The compact dashboard intentionally omits the legacy detailed-panel DOM.
+  // The independent heartbeat and quick-panel pollers own the visible status.
+  if (!$("price")) return;
   try {
     const response = await fetch("/api/status", {
       cache: "no-store"
@@ -812,6 +815,8 @@ function normalCDF(z) {
 }
 
 function analyzeMarket() {
+  // Detailed analytics are hidden/omitted in compact mode; avoid writing to removed nodes.
+  if (!$("prediction")) return;
   const feed = latestFeedData;
   const price = Number(feed && feed.cfPrice);
   const strike = Number(feed && feed.strike);
