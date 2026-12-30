@@ -677,11 +677,6 @@ function updateHorizonCards() {
 function updateTrendIndicator() {
   const feed = latestFeedData;
   const now = Date.now();
-  const fresh = Date.parse(feed && feed.indexDiagnostics && feed.indexDiagnostics.lastValidIndexAt) || Number(feed && feed.cfTimestamp);
-  const points = history.filter(p => now - p.time <= 60000 && p.price > 0);
-  // Write directly to the visible compact-panel elements. The old detailed
-  // analytics nodes are intentionally not in the DOM, so writing to them first
-  // used to throw and silently freeze this entire trend updater.
   const signal = $("topTickTrend"), strengthEl = $("topTickStrength"), evidenceEl = $("topTickEvidence"), meter = $("topTrendMeterFill");
   if (!signal || !strengthEl || !evidenceEl || !meter) return;
   const show = (label, strength, evidence, color, score=0) => {
@@ -692,37 +687,46 @@ function updateTrendIndicator() {
     meter.style.width = Math.max(0,Math.min(100,score)) + "%";
     meter.style.background = color === "green" ? "#36e0a1" : color === "red" ? "#ff6c79" : "#ffc857";
   };
-  if (!feed || !Number.isFinite(fresh) || now - fresh > 15000 || points.length < 20 || points[0].time > now - 20000) {
-    show("COLLECTING TICKS · UNKNOWN", "Trend strength: warming up", "Needs a fresh benchmark feed and at least 20 seconds of samples; no direction inferred from a handful of ticks.", "yellow");
+  // Use the same real benchmark-timestamped samples that drive the visible tick chart.
+  // This avoids false "warming up" caused by client-second buckets drifting from
+  // exchange timestamps and prevents hidden analytics history from gating this card.
+  const ticks = liveChartPoints.filter(p => Number.isFinite(p.time) && Number.isFinite(p.price) && p.price > 0 && now - p.time <= 60000);
+  const latest = ticks[ticks.length - 1];
+  if (!feed || !latest || now - latest.time > 8000) {
+    show("FEED STALE · NO SIGNAL", "Trend strength: unavailable", "Waiting for fresh XRP benchmark ticks; no direction is inferred from stale data.", "yellow");
     return;
   }
-  const closes = points.map(p => p.price);
+  if (ticks.length < 5 || latest.time - ticks[0].time < 5000) {
+    show("LIVE · BUILDING TICK SAMPLE", "Samples: " + ticks.length, "Live ticks are arriving. Building a short rolling sample before classifying direction.", "yellow");
+    return;
+  }
+  const closes = ticks.map(p => p.price);
   const ema = period => {
     const alpha = 2 / (period + 1);
     let value = closes[0];
     for (let i = 1; i < closes.length; i++) value = alpha * closes[i] + (1 - alpha) * value;
     return value;
   };
-  const ema6 = ema(6), ema13 = ema(13), price = Number(feed.cfPrice);
-  const past = seconds => {
-    const target = fresh - seconds * 1000;
-    for (let i = points.length - 1; i >= 0; i--) if (points[i].time <= target) return points[i].price;
-    return null;
+  const ema5 = ema(5), ema12 = ema(12), price = latest.price;
+  const baseline = seconds => {
+    const target = latest.time - seconds * 1000;
+    let chosen = null;
+    for (const point of ticks) if (point.time <= target) chosen = point;
+    return chosen && chosen.price > 0 ? chosen.price : null;
   };
-  const p15 = past(15), p30 = past(30);
-  if (!(p15 > 0) || !(p30 > 0)) {
-    show("COLLECTING TICKS · UNKNOWN", "Trend strength: building 15s/30s baselines", "Waiting for a full 30-second sample window before showing short-term direction.", "yellow");
-    return;
-  }
-  const change15s = (price / p15 - 1) * 100;
-  const change30s = (price / p30 - 1) * 100;
-  const emaGap = (ema6 / ema13 - 1) * 100;
-  const up = ema6 > ema13 && change15s > 0 && change30s > 0;
-  const down = ema6 < ema13 && change15s < 0 && change30s < 0;
+  const p5 = baseline(5), p15 = baseline(15);
+  const change5 = p5 ? (price / p5 - 1) * 100 : null;
+  const change15 = p15 ? (price / p15 - 1) * 100 : null;
+  const emaGap = (ema5 / ema12 - 1) * 100;
+  const shortMove = change5 ?? ((price / closes[Math.max(0, closes.length - 5)] - 1) * 100);
+  const up = ema5 > ema12 && shortMove > 0;
+  const down = ema5 < ema12 && shortMove < 0;
   const label = up ? "UPTREND" : down ? "DOWNTREND" : "SIDEWAYS / TRANSITION";
   const color = up ? "green" : down ? "red" : "yellow";
-  const score = Math.min(100, Math.round(Math.abs(emaGap) * 180 + Math.abs(change15s) * 25 + Math.abs(change30s) * 12));
-  show(label, "Tick trend strength: " + score + "/100 · EMA6/13 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%", "Fast EMA + 15s/30s momentum " + (up || down ? "aligned " + label.toLowerCase() : "mixed/flat") + " · 15s " + (change15s >= 0 ? "+" : "") + change15s.toFixed(4) + "% · 30s " + (change30s >= 0 ? "+" : "") + change30s.toFixed(4) + "%", color, score);
+  const score = Math.min(100, Math.round(Math.abs(emaGap) * 180 + Math.abs(shortMove) * 25 + (change15 === null ? 0 : Math.abs(change15) * 12)));
+  const longEvidence = change15 === null ? "15s baseline still building" : "15s " + (change15 >= 0 ? "+" : "") + change15.toFixed(4) + "%";
+  show(label, "Tick trend strength: " + score + "/100 · EMA5/12 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%",
+    "Live tick EMA + short momentum " + (up || down ? "aligned " + label.toLowerCase() : "mixed/flat") + " · 5s " + (shortMove >= 0 ? "+" : "") + shortMove.toFixed(4) + "% · " + longEvidence + " · " + ticks.length + " samples", color, score);
 }
 function updateVolatilityWatch() {
   const feed = latestFeedData, now = Date.now(), fresh = Number(feed && feed.cfTimestamp);
