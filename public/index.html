@@ -1024,6 +1024,31 @@ updateForecastStats();
 setInterval(updateForecastStats, 10000);
 setInterval(analyzeMarket, 1000);
 
+// Background tabs throttle timers and may suspend WebSocket delivery. On return,
+// refresh every panel immediately and rebuild the live chart connection if stale.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    update();
+    updatePaperStats();
+    updateForecastStats();
+    analyzeMarket();
+    const age = lastChartTimestamp ? Date.now() - lastChartTimestamp : Infinity;
+    if (!liveChartSocket || liveChartSocket.readyState !== WebSocket.OPEN || age > 10000) {
+      try { if (liveChartSocket) liveChartSocket.close(); } catch (_) {}
+      clearTimeout(liveChartReconnectTimer);
+      connectLiveChart();
+    }
+    updateLiveChartFreshness();
+    drawLivePriceChart();
+  }
+});
+window.addEventListener("pageshow", () => {
+  update();
+  updatePaperStats();
+  updateForecastStats();
+  analyzeMarket();
+});
+
 
 </script>
 
