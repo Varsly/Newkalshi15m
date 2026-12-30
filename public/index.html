@@ -436,11 +436,26 @@ function drawLivePriceChart() {
     ctx.beginPath(); ctx.moveTo(pad.left, y(liveChartStrike)); ctx.lineTo(width - pad.right, y(liveChartStrike)); ctx.stroke(); ctx.restore();
   }
   if (points.length > 1) {
-    ctx.strokeStyle = "#36e0a1"; ctx.lineWidth = 2 * ratio; ctx.lineJoin = "round"; ctx.lineCap = "round";
-    ctx.beginPath(); points.forEach((p, i) => { const px=x(p.time), py=y(p.price); if (!i) ctx.moveTo(px,py); else ctx.lineTo(px,py); }); ctx.stroke();
+    // Color each live tick segment by its direction: green rising, red falling,
+    // muted amber for flat/unchanged ticks. This preserves short reversals visibly.
+    ctx.lineWidth = 2 * ratio; ctx.lineJoin = "round"; ctx.lineCap = "round";
+    for (let i = 1; i < points.length; i++) {
+      const prev = points[i - 1], current = points[i];
+      const color = current.price > prev.price ? "#36e0a1"
+        : current.price < prev.price ? "#ff6c79" : "#899bb8";
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(x(prev.time), y(prev.price));
+      ctx.lineTo(x(current.time), y(current.price));
+      ctx.stroke();
+    }
   }
   const latest = points[points.length - 1];
-  ctx.fillStyle = "#36e0a1"; ctx.beginPath(); ctx.arc(x(latest.time), y(latest.price), 3.5 * ratio, 0, Math.PI * 2); ctx.fill();
+  const previous = points.length > 1 ? points[points.length - 2] : null;
+  const liveTrendColor = !previous ? "#899bb8"
+    : latest.price > previous.price ? "#36e0a1"
+    : latest.price < previous.price ? "#ff6c79" : "#899bb8";
+  ctx.fillStyle = liveTrendColor; ctx.beginPath(); ctx.arc(x(latest.time), y(latest.price), 3.5 * ratio, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = "#899bb8"; ctx.font = (10 * ratio) + "px sans-serif";
   ctx.fillText("$" + max.toFixed(6), pad.left, 10 * ratio);
   ctx.fillText("$" + min.toFixed(6), pad.left, height - 4 * ratio);
