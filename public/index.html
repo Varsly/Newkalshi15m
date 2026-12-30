@@ -347,7 +347,8 @@ h1 {
 </div>
 
 <script>
-const $ = id => document.getElementById(id);\nlet paperTradeMarkers = [];
+const $ = id => document.getElementById(id);
+let paperTradeMarkers = [];
 
 function money(value, digits = 4) {
   if (value === null || value === undefined || value === "") return "---";
