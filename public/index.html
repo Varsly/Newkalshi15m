@@ -1125,15 +1125,24 @@ async function updateQuickPanel() {
       fetch("/api/paper-status", { cache: "no-store" }),
       fetch("/api/groq-status", { cache: "no-store" }),
       fetch("/api/groq-stats", { cache: "no-store" }),
-      fetch("/api/shadow-models", { cache: "no-store" })
+      fetch("/api/shadow-models", { cache: "no-store" }).catch(() => null)
     ]);
-    if (!statusR.ok || !statsR.ok || !botR.ok || !groqR.ok || !groqStatsR.ok || !shadowR.ok) throw new Error("Dashboard API unavailable");
+    const failedApis = [
+      !statusR.ok && "/api/status", !statsR.ok && "/api/paper-stats",
+      !botR.ok && "/api/paper-status", !groqR.ok && "/api/groq-status",
+      !groqStatsR.ok && "/api/groq-stats"
+    ].filter(Boolean);
+    if (failedApis.length) throw new Error("Unavailable: " + failedApis.join(", "));
+    if (!shadowR || !shadowR.ok) {
+      $("shadowModelDirection").textContent = "Model lab temporarily unavailable";
+      $("shadowModelWarning").textContent = "The core dashboard is still updating; research model API did not respond.";
+    }
     const status = await statusR.json();
     const stats = await statsR.json();
     const bot = await botR.json();
     const groq = await groqR.json();
     const groqStats = await groqStatsR.json();
-    const shadow = await shadowR.json();
+    const shadow = shadowR && shadowR.ok ? await shadowR.json() : { total: 0, resolved: 0, brierScore: null, accuracy: null, note: "Shadow model API temporarily unavailable." };
     // The compact dashboard owns the header heartbeat; legacy detailed polling is disabled here.
     const header = $("connection");
     const headerDot = $("dot");
