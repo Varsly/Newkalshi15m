@@ -339,6 +339,7 @@ function adaptiveLearning() {
 }
 // PAPER POSITION EXIT MANAGER: uses current trusted Kalshi-derived bid, never sends live orders.
 function managePaperExits() {
+  // Only simulate exits against a synchronized, trusted Kalshi bid; never send live orders.
   if (orderbookNeedsSnapshot || latest.errors.includes("Order book crossed or out of sync")) return;
   const now = Date.now();
   for (const trade of paperJournal.trades.filter(t => t.status === "pending")) {
@@ -346,10 +347,15 @@ function managePaperExits() {
     if (!Number.isFinite(bid) || bid <= 0 || bid >= 1) continue;
     const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime))
       ? (Date.parse(latest.marketCloseTime) - now) / 1000 : NaN;
-    // Take profit at 90¢ bid, or protect capital if the live bid falls to 20¢.
-    // Avoid premature closing in the final 30 seconds; official settlement handles that.
     if (!Number.isFinite(secondsLeft) || secondsLeft <= 30) continue;
-    const reason = bid >= 0.90 ? "take-profit-90c" : bid <= 0.20 ? "protective-stop-20c" : null;
+    const entry = Number(trade.entryPrice);
+    if (!Number.isFinite(entry) || entry <= 0) continue;
+    trade.peakBid = Math.max(Number(trade.peakBid || trade.quotedAsk || entry), bid);
+    // Simple, auditable contract-price exits: +18¢ take profit, -12¢ stop,
+    // and an 8¢ trailing giveback after the position first reaches +15¢.
+    const reason = bid >= entry + 0.18 ? "take-profit-18c" :
+      bid <= entry - 0.12 ? "protective-stop-12c" :
+      trade.peakBid >= entry + 0.15 && bid <= trade.peakBid - 0.08 ? "trailing-stop-8c" : null;
     if (!reason) continue;
     const exitSlippage = 0.011, exitFee = 0.02;
     const exitPrice = Math.max(0.01, bid - exitSlippage);
@@ -360,12 +366,12 @@ function managePaperExits() {
     trade.exitSlippage = exitSlippage;
     trade.exitFee = exitFee;
     trade.exitReason = reason;
-    trade.grossPnl = Number((exitPrice - Number(trade.entryPrice)).toFixed(4));
+    trade.grossPnl = Number((exitPrice - entry).toFixed(4));
     trade.pnl = Number((trade.grossPnl - Number(trade.fee || 0) - exitFee).toFixed(4));
     trade.lifecycle = [...(trade.lifecycle || []), { stage:"exit", at:trade.exitAt,
-      detail:"Paper close at live bid minus 1.1¢ exit slippage; 2¢ exit fee · " + reason }];
+      detail:"Paper close at live bid minus 1.1¢ slippage and 2¢ exit fee · " + reason }];
     console.log("PAPER EXIT:", JSON.stringify({ ticker:trade.ticker, strategyId:trade.strategyId,
-      side:trade.side, bid, exitPrice, reason, pnl:trade.pnl }));
+      side:trade.side, bid, peakBid:trade.peakBid, exitPrice, reason, pnl:trade.pnl }));
     savePaperJournal();
   }
 }
