@@ -215,6 +215,14 @@ h1 {
   </div>
 </div>
 
+
+<div class="card">
+  <div class="label">Composite Direction Engine · v2 experimental</div>
+  <div class="value yellow" id="compositeSignal">COLLECTING DATA</div>
+  <div class="subtitle" id="compositeScore">Directional score: -- / 100 · Confidence: --</div>
+  <div class="subtitle" id="compositeFactors" style="margin-top:10px">Trend, momentum, acceleration, strike position, volatility and book confirmation will be combined here.</div>
+  <div class="subtitle" id="compositeCaveat" style="margin-top:8px">Evidence-weighted heuristic, not a calibrated win probability. Sit out when signals conflict or data is incomplete.</div>
+</div>
 <div class="grid">
   <div class="card">
     <div class="label">Market Strike</div>
@@ -554,6 +562,77 @@ function updateHorizonCards() {
   }
 }
 
+
+function updateCompositeEngine() {
+  const feed = latestFeedData;
+  const now = Date.now();
+  const fresh = Number(feed && feed.cfTimestamp);
+  const points = history.filter(p => now - p.time <= 300000 && p.price > 0);
+  const set = (signal, score, factors, color) => {
+    $("compositeSignal").textContent = signal;
+    $("compositeSignal").className = "value " + color;
+    $("compositeScore").textContent = "Directional score: " + (score > 0 ? "+" : "") + score.toFixed(0) + " / 100 · Confidence: " + (Math.abs(score) >= 55 ? "strong alignment" : Math.abs(score) >= 30 ? "moderate" : "low / mixed");
+    $("compositeFactors").textContent = factors;
+  };
+  if (!feed || !Number.isFinite(fresh) || now - fresh > 5000 || points.length < 30 || points[0].time > now - 240000) {
+    set("WAIT · DATA WARMING / STALE", 0, "Need fresh benchmark ticks and roughly 4+ minutes of history before trusting the combined indicators.", "yellow");
+    return;
+  }
+  const price = Number(feed.cfPrice), strike = Number(feed.strike);
+  if (!(price > 0) || !(strike > 0)) { set("WAIT · STRIKE OR PRICE MISSING", 0, "Official benchmark price and current market strike required.", "yellow"); return; }
+  const closes = points.map(p => p.price);
+  const ema = (period) => {
+    const alpha = 2 / (period + 1);
+    let value = closes[0];
+    for (let i = 1; i < closes.length; i++) value = alpha * closes[i] + (1 - alpha) * value;
+    return value;
+  };
+  const ema9 = ema(9), ema21 = ema(21);
+  const trend = ema9 > ema21 ? 1 : ema9 < ema21 ? -1 : 0;
+  const getPast = sec => {
+    const target = fresh - sec * 1000;
+    for (let i = points.length - 1; i >= 0; i--) if (points[i].time <= target) return points[i].price;
+    return null;
+  };
+  const p15 = getPast(15), p60 = getPast(60), p180 = getPast(180);
+  if (!p60 || !p180) { set("WAIT · HISTORY NOT READY", 0, "Need valid 1-minute and 3-minute baselines for momentum and acceleration.", "yellow"); return; }
+  const roc15 = (price / (p15 || p60) - 1) * 100;
+  const roc60 = (price / p60 - 1) * 100;
+  const roc180 = (price / p180 - 1) * 100;
+  let gains = 0, losses = 0, count = 0;
+  const rsiStart = Math.max(1, closes.length - 15);
+  for (let i = rsiStart; i < closes.length; i++) { const d = closes[i] - closes[i-1]; if (d > 0) gains += d; else losses -= d; count++; }
+  const avgGain = gains / Math.max(count,1), avgLoss = losses / Math.max(count,1);
+  const rsi = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  const accel = roc60 - roc180 / 3;
+  const strikeGapPct = (price / strike - 1) * 100;
+  let score = 0;
+  score += trend * 22;
+  score += Math.max(-18, Math.min(18, roc60 * 180));
+  score += Math.max(-14, Math.min(14, roc180 * 65));
+  score += Math.max(-12, Math.min(12, accel * 160));
+  score += Math.max(-10, Math.min(10, (rsi - 50) * 0.4));
+  score += strikeGapPct > 0 ? Math.min(12, strikeGapPct * 100) : Math.max(-12, strikeGapPct * 100);
+  // Penalize extremes/reversal risk instead of treating an overbought/oversold RSI as extra directional confirmation.
+  if (rsi > 75 && score > 0) score *= 0.82;
+  if (rsi < 25 && score < 0) score *= 0.82;
+  const bookTrusted = feed.errors && feed.errors.includes("Order book crossed or out of sync") ? false : feed.yesBid !== null && feed.noBid !== null;
+  if (bookTrusted) {
+    const yesBid = Number(feed.yesBid), noBid = Number(feed.noBid);
+    if (Number.isFinite(yesBid) && Number.isFinite(noBid) && yesBid + noBid <= 1.001) {
+      const bookBias = yesBid - noBid;
+      score += Math.max(-8, Math.min(8, bookBias * 40));
+    }
+  }
+  score = Math.max(-100, Math.min(100, score));
+  const aligned = (trend >= 0 && roc60 >= 0 && roc180 >= 0) || (trend <= 0 && roc60 <= 0 && roc180 <= 0);
+  const factors = "EMA9/21 " + (trend > 0 ? "bullish" : trend < 0 ? "bearish" : "flat") + " · RSI14 " + rsi.toFixed(1) + " · ROC 1m " + (roc60 >= 0 ? "+" : "") + roc60.toFixed(4) + "% · ROC 3m " + (roc180 >= 0 ? "+" : "") + roc180.toFixed(4) + "% · acceleration " + (accel >= 0 ? "+" : "") + accel.toFixed(4) + "% · price vs strike " + (strikeGapPct >= 0 ? "+" : "") + strikeGapPct.toFixed(4) + "% · book " + (bookTrusted ? "available" : "untrusted");
+  if (!aligned || Math.abs(score) < 30) set("SIT OUT · MIXED / WEAK", score, factors, "yellow");
+  else if (score >= 55) set("YES BIAS · BULLISH", score, factors, "green");
+  else if (score <= -55) set("NO BIAS · BEARISH", score, factors, "red");
+  else set("LEAN " + (score > 0 ? "YES" : "NO") + " · WAIT FOR CONFIRMATION", score, factors, "yellow");
+}
+
 function getExpiry(ticker) {
   const m = ticker && ticker.match(/-(\d{2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2})(\d{2})(\d{2})-/);
 
@@ -639,6 +718,7 @@ function analyzeMarket() {
   }
   while (history.length && sourceTime - history[0].time > 600000) history.shift();
   updateHorizonCards();
+  updateCompositeEngine();
 
   const getChange = seconds => {
   const target = sourceTime - seconds * 1000;
