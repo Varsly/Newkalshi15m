@@ -1115,47 +1115,76 @@ function connect() {
 
 
 
-// FREE-TIER GEMINI ANALYST (advisory only; never controls paper/live entries).
-let geminiAnalysis = { status: "Waiting for request", result: null, analyzedAt: null };
+// GEMINI HEAD OF PAPER TRADING (AI-selected direction; simulation only, no live orders).
+let geminiAnalysis = { status: "Autonomous paper trader initializing", result: null, analyzedAt: null };
 let geminiLastCallAt = 0;
-app.get("/api/gemini-status", (req, res) => { res.set("Cache-Control", "no-store"); res.json(geminiAnalysis); });
-app.post("/api/gemini-analyze", async (req, res) => {
+let geminiAutoEnabled = true;
+let geminiAutoBusy = false;
+let geminiLastTradeTicker = null;
+const GEMINI_MIN_CONFIDENCE = 68;
+const GEMINI_AUTO_INTERVAL_MS = 60000;
+app.get("/api/gemini-status", (req, res) => { res.set("Cache-Control", "no-store"); res.json({ ...geminiAnalysis, autoEnabled: geminiAutoEnabled, minConfidence: GEMINI_MIN_CONFIDENCE, lastTradeTicker: geminiLastTradeTicker }); });
+app.post("/api/gemini-auto", express.json(), (req, res) => {
+  if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ error: "enabled boolean required" });
+  geminiAutoEnabled = req.body.enabled;
+  res.json({ ok: true, autoEnabled: geminiAutoEnabled, note: "Gemini auto-trader controls paper trades only." });
+});
+async function runGeminiPaperDecision(manual = false) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return res.status(503).json({ error: "GEMINI_API_KEY missing in Render environment" });
-  if (Date.now() - geminiLastCallAt < 30000) return res.status(429).json({ error: "Please wait 30 seconds between analyst requests." });
+  if (!apiKey) throw new Error("GEMINI_API_KEY missing in Render environment");
+  if (Date.now() - geminiLastCallAt < 30000) throw new Error("Gemini rate guard: wait 30 seconds between requests");
   const price = Number(latest.cfPrice), strike = Number(latest.strike);
   if (!latest.cfTimestamp || Date.now() - Number(latest.cfTimestamp) > 15000 || !Number.isFinite(price) || !Number.isFinite(strike) || !latest.marketTicker)
-    return res.status(409).json({ error: "Live XRP/Kalshi data is stale or incomplete; analysis paused." });
+    throw new Error("Live XRP/Kalshi data is stale or incomplete; decision paused");
+  const closeAt = Date.parse(latest.marketCloseTime), secondsToClose = Number.isFinite(closeAt) ? (closeAt-Date.now())/1000 : NaN;
+  const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
+  const payload = {
+    ticker: latest.marketTicker, xrpPrice: price, strike, secondsToClose,
+    yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk,
+    bookTrusted, recentTicks: paperHistory.slice(-60).map(p => ({ time:p.time, price:p.price })),
+    botSignal: paperStatus.lastSignal,
+    instruction: "Choose YES, NO, or NEUTRAL for whether XRP index settles above this market's strike. Be conservative. NEUTRAL if edge is unclear. Confidence is subjective, not a calibrated win probability."
+  };
   geminiLastCallAt = Date.now();
-  geminiAnalysis.status = "Analyzing live snapshot…";
-  try {
-    const payload = {
-      ticker: latest.marketTicker, xrpPrice: price, strike, secondsToClose: latest.marketCloseTime ? Math.round((Date.parse(latest.marketCloseTime)-Date.now())/1000) : null,
-      yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk,
-      bookTrusted: !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync"),
-      recentTicks: paperHistory.slice(-60).map(p => ({ time: p.time, price: p.price })),
-      botSignal: paperStatus.lastSignal
-    };
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(apiKey), {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text:
-        "Act as an independent short-horizon XRP/Kalshi market analyst. Analyze only this supplied snapshot; do not claim external live data. Return concise JSON with direction (YES, NO, NEUTRAL), confidence (0-100, calibrated as subjective confidence not win probability), alignment (AGREES, DISAGREES, MIXED), rationale (max 240 chars), dataWarning (max 160 chars). Be skeptical, say NEUTRAL when evidence is weak or incomplete, and flag close-to-strike/choppy conditions. Advisory only; never recommend guaranteed profit or control trades. Snapshot: " + JSON.stringify(payload)
-      }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } })
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || "Gemini API request failed");
-    const textOut = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    const parsed = JSON.parse(textOut || "{}");
-    const direction = ["YES","NO","NEUTRAL"].includes(String(parsed.direction).toUpperCase()) ? String(parsed.direction).toUpperCase() : "NEUTRAL";
-    const confidence = Math.max(0, Math.min(100, Number(parsed.confidence) || 0));
-    const clean = v => String(v || "").replace(/[<>]/g, "").slice(0, 260);
-    geminiAnalysis = { status: "Ready", result: { direction, confidence, alignment: clean(parsed.alignment).toUpperCase(), rationale: clean(parsed.rationale), dataWarning: clean(parsed.dataWarning) }, analyzedAt: new Date().toISOString(), ticker: latest.marketTicker };
-    res.json(geminiAnalysis);
-  } catch (error) {
-    geminiAnalysis.status = "Unavailable";
-    res.status(502).json({ error: "Gemini analysis failed: " + String(error.message).slice(0, 220) });
-  }
+  geminiAnalysis.status = "Gemini analyzing live market for paper trade…";
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(apiKey), {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({contents:[{role:"user",parts:[{text:"Act as autonomous chief paper trader. Analyze only supplied snapshot, never claim outside live data. Return JSON: direction (YES, NO, NEUTRAL), confidence (0-100 subjective), rationale (max 220 chars), dataWarning (max 140 chars). No guarantees. Snapshot: "+JSON.stringify(payload)}]}],generationConfig:{responseMimeType:"application/json",temperature:0.2}})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error?.message || "Gemini API request failed");
+  const parsed = JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+  const direction = ["YES","NO","NEUTRAL"].includes(String(parsed.direction).toUpperCase()) ? String(parsed.direction).toUpperCase() : "NEUTRAL";
+  const confidence = Math.max(0,Math.min(100,Number(parsed.confidence)||0));
+  const clean = v => String(v||"").replace(/[<>]/g,"").slice(0,240);
+  const result = { direction, confidence, rationale:clean(parsed.rationale), dataWarning:clean(parsed.dataWarning), alignment: direction === "NEUTRAL" ? "NEUTRAL" : ((direction === (price >= strike ? "YES" : "NO")) ? "AGREES_WITH_STRIKE" : "COUNTERTREND") };
+  geminiAnalysis = { status:"Ready", result, analyzedAt:new Date().toISOString(), ticker:latest.marketTicker, autoEnabled:geminiAutoEnabled };
+  // Strict guardrails: only one AI trade per 15m market; trusted book; good spread; ample time; confidence floor.
+  if (!manual && !geminiAutoEnabled) return geminiAnalysis;
+  const ticker = latest.marketTicker;
+  if (direction === "NEUTRAL" || confidence < GEMINI_MIN_CONFIDENCE) { geminiAnalysis.tradeStatus = "No trade: neutral/low confidence"; return geminiAnalysis; }
+  if (geminiLastTradeTicker === ticker || paperJournal.trades.some(t => t.ticker === ticker && t.strategyId === "gemini-ai")) { geminiAnalysis.tradeStatus = "No trade: already traded this market"; return geminiAnalysis; }
+  if (!bookTrusted || !Number.isFinite(secondsToClose) || secondsToClose < 90 || secondsToClose > 840) { geminiAnalysis.tradeStatus = "No trade: book untrusted or outside safe entry window"; return geminiAnalysis; }
+  const side = direction.toLowerCase(), ask = Number(side === "yes" ? latest.yesAsk : latest.noAsk), bid = Number(side === "yes" ? latest.yesBid : latest.noBid);
+  if (!(ask > 0.02 && ask < 0.95 && bid > 0 && bid < ask && ask-bid <= 0.12)) { geminiAnalysis.tradeStatus = "No trade: invalid quote or excessive spread"; return geminiAnalysis; }
+  const entryPrice = Math.min(0.99,ask+0.011), fee=0.02;
+  const trade = { id:ticker+":gemini-ai:"+Date.now(),ticker,side,contracts:1,strategyId:"gemini-ai",strategy:"Gemini AI Head Trader",aiConfidence:confidence,aiRationale:result.rationale,entryPrice:Number(entryPrice.toFixed(4)),quotedAsk:Number(ask.toFixed(4)),riskAdjustmentPct:10,calibrationMode:false,modeledFill:false,slippage:0.011,fee,enteredAt:new Date().toISOString(),benchmarkAtEntry:price,strike,fillSource:"trusted-kalshi-orderbook-ask+1.1c-slippage",bookTrustedAtEntry:true,secondsToCloseAtEntry:Math.round(secondsToClose),status:"pending",pnl:null,grossPnl:null,result:null,lifecycle:[{stage:"signal",at:new Date().toISOString(),detail:"Gemini AI direction "+direction+" · "+confidence+"% subjective confidence"},{stage:"entry",at:new Date().toISOString(),detail:"Paper simulated ask fill + 1.1¢ slippage and 2¢ fee"}]};
+  paperJournal.trades.push(trade); paperJournal.trades=paperJournal.trades.slice(-5000); savePaperJournal();
+  geminiLastTradeTicker=ticker; geminiAnalysis.tradeStatus="PAPER TRADE OPENED: "+direction+" · 1 contract · "+confidence+"% confidence";
+  console.log("GEMINI PAPER ENTRY:",JSON.stringify({ticker,side,confidence,entryPrice,tradeStatus:geminiAnalysis.tradeStatus}));
+  return geminiAnalysis;
+}
+app.post("/api/gemini-analyze", async (req,res) => {
+  try { res.json(await runGeminiPaperDecision(true)); }
+  catch(error) { geminiAnalysis.status="Unavailable"; res.status(502).json({error:"Gemini decision failed: "+String(error.message).slice(0,220)}); }
 });
+setInterval(async () => {
+  if (!geminiAutoEnabled || geminiAutoBusy || !process.env.GEMINI_API_KEY || Date.now()-geminiLastCallAt<60000) return;
+  geminiAutoBusy=true;
+  try { await runGeminiPaperDecision(false); }
+  catch(error) { geminiAnalysis.status="Unavailable"; geminiAnalysis.error=String(error.message).slice(0,200); console.warn("GEMINI AUTO PAPER:",geminiAnalysis.error); }
+  finally { geminiAutoBusy=false; }
+}, GEMINI_AUTO_INTERVAL_MS);
 
 // DASHBOARD STATUS ENDPOINT
 
