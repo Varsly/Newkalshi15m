@@ -1102,9 +1102,13 @@ async function updatePaperStats() {
     }
     const trades = recent.trades || [];
     $("paperRecent").innerHTML = trades.length ? trades.slice(0, 8).map(t => {
-      const status = t.status === "settled" ? (t.pnl > 0 ? "WIN" : "LOSS") : "OPEN";
-      const lifecycle = t.status === "settled" ? "Settled " + (t.result || "") : "Entry recorded · waiting official settlement";
-      const color = status === "WIN" ? "green" : status === "LOSS" ? "red" : "yellow";
+      const status = t.status === "settled" ? (t.pnl > 0 ? "WIN" : "LOSS") :
+        t.status === "closed" ? "EXITED" : "OPEN";
+      const lifecycle = t.status === "settled" ? "Settled " + (t.result || "") :
+        t.status === "closed" ? "Early exit · " + (t.exitReason || "risk management") :
+        "Entry recorded · watching exit rules / official settlement";
+      const color = status === "WIN" || (status === "EXITED" && Number(t.pnl) > 0) ? "green" :
+        status === "LOSS" || (status === "EXITED" && Number(t.pnl) < 0) ? "red" : "yellow";
       return '<div class="paper-trade"><span>' + t.side.toUpperCase() + ' · ' + t.ticker + '<br><small>' + (t.strategy || t.strategyId || 'legacy') + ' · ' + lifecycle + '</small></span><strong class="' + color + '">' + status + (t.pnl === null ? "" : " · " + (t.pnl >= 0 ? "+$" : "-$") + Math.abs(t.pnl).toFixed(2)) + '</strong></div>';
     }).join("") : "No trades recorded yet.";
   } catch (error) {
