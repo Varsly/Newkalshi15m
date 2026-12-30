@@ -1218,6 +1218,28 @@ $("detailsToggle").addEventListener("click", () => {
   $("detailsToggle").textContent = open ? "Hide detailed analytics" : "Show charts & detailed analytics";
 });
 connectLiveChart();
+
+// Independent REST heartbeat for the chart: the legacy update() routine exits
+// early when its old detail-panel DOM is hidden/removed. Never let that gate
+// prevent chart data from being polled. WS remains primary; REST is a fallback.
+async function pollLiveChartSnapshot() {
+  try {
+    const response = await fetch("/api/status?chartPoll=" + Date.now(), { cache: "no-store" });
+    if (!response.ok) throw new Error("Chart status HTTP " + response.status);
+    const data = await response.json();
+    if (data && Number(data.cfPrice) > 0 && Number(data.cfTimestamp) > 0) {
+      acceptLiveChartSnapshot(data);
+    }
+  } catch (error) {
+    const status = $("chartFeedStatus");
+    if (status && (!lastChartTimestamp || Date.now() - lastChartTimestamp > 3000)) {
+      status.textContent = "REST chart fallback retrying";
+      status.style.color = "#ffc857";
+    }
+  }
+}
+pollLiveChartSnapshot();
+setInterval(pollLiveChartSnapshot, 1000);
 updateQuickPanel();
 setInterval(updateQuickPanel, 2500);
 update();
