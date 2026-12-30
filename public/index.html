@@ -272,6 +272,34 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
 </div>
 
 <script>
+/* Independent connection heartbeat: keeps the header accurate even if analytics JS fails. */
+(() => {
+  const label = document.getElementById("connection");
+  const dot = document.getElementById("dot");
+  let failures = 0;
+  async function heartbeat() {
+    try {
+      const response = await fetch("/api/status?heartbeat=" + Date.now(), { cache: "no-store" });
+      if (!response.ok) throw new Error("API HTTP " + response.status);
+      const data = await response.json();
+      failures = 0;
+      const age = data.cfTimestamp ? Date.now() - Number(data.cfTimestamp) : Infinity;
+      const fresh = age >= -30000 && age <= 15000;
+      if (label) label.textContent = !data.connected ? "Kalshi disconnected · reconnecting" :
+        fresh ? "Connected · XRP live" :
+        data.cfTimestamp ? "Kalshi connected · XRP feed stale" : "Kalshi connected · waiting for XRP feed";
+      if (dot) dot.style.color = !data.connected ? "#ff5252" : fresh ? "#36e0a1" : "#ffc857";
+    } catch (error) {
+      failures++;
+      if (label) label.textContent = "Dashboard API unavailable · retrying";
+      if (dot) dot.style.color = "#ff5252";
+    }
+  }
+  heartbeat();
+  window.setInterval(heartbeat, 2000);
+})();
+</script>
+<script>
 const $ = id => document.getElementById(id);
 let paperTradeMarkers = [];
 
