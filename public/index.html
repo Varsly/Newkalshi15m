@@ -205,6 +205,7 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
     <div class="quick-tile"><div class="label">Paper P/L</div><div class="value" id="quickPnl">$0.00</div></div>
     <div class="quick-tile"><div class="label">Kalshi / feed</div><div class="value yellow" id="quickFeed">Checking…</div></div>
   </div>
+  <div class="quick-tile" style="grid-column:1/-1"><div class="label">Independent Gemini analyst · advisory only</div><div class="value yellow" id="geminiDirection">NOT RUN</div><div class="subtitle" id="geminiDetail">Press to request a separate AI read of current XRP ticks, strike and Kalshi book. It does not control the bot.</div><button class="quick-action" id="geminiAsk" type="button">Ask Gemini analyst</button></div>
   <div class="subtitle" id="quickActivity" style="margin-top:12px">Loading bot activity…</div>
   <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
 </div>
@@ -1139,6 +1140,21 @@ async function updateQuickPanel() {
     $("quickActivity").textContent = error.message;
   }
 }
+async function askGeminiAnalyst() {
+  const button = $("geminiAsk"), direction = $("geminiDirection"), detail = $("geminiDetail");
+  button.disabled = true; button.textContent = "Analyzing…"; direction.textContent = "REQUESTING"; direction.className = "value yellow";
+  try {
+    const response = await fetch("/api/gemini-analyze", { method: "POST", cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Analyst unavailable");
+    const result = data.result;
+    direction.textContent = result.direction + " · " + result.confidence + "% confidence";
+    direction.className = "value " + (result.direction === "YES" ? "green" : result.direction === "NO" ? "red" : "yellow");
+    detail.textContent = result.alignment + " vs bot · " + result.rationale + (result.dataWarning ? " · Caution: " + result.dataWarning : "") + " · " + new Date(data.analyzedAt).toLocaleTimeString();
+  } catch (error) { direction.textContent = "UNAVAILABLE"; direction.className = "value yellow"; detail.textContent = error.message; }
+  finally { button.disabled = false; button.textContent = "Ask Gemini analyst"; }
+}
+$("geminiAsk").addEventListener("click", askGeminiAnalyst);
 $("detailsToggle").addEventListener("click", () => {
   const open = document.body.classList.toggle("show-details");
   $("detailsToggle").textContent = open ? "Hide detailed analytics" : "Show charts & detailed analytics";
