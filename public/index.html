@@ -328,6 +328,9 @@ h1 {
     <div class="paper-stat"><div class="label">Losses</div><div class="value red" id="paperLosses">0</div></div>
     <div class="paper-stat"><div class="label">Gross P/L</div><div class="value" id="paperPnl">$0.00</div></div>
   </div>
+  <div class="label" style="margin-top:18px">Strategy Lab · same live feed, separate paper journals</div>
+  <div id="strategyLab" class="subtitle" style="margin-top:10px">Waiting for strategy metrics...</div>
+  <div class="subtitle" style="margin-top:8px">Conservative / Balanced / Aggressive are independent simulated portfolios. No live orders are submitted. Each profile has one entry per contract maximum.</div>
   <div class="label" style="margin-top:18px">Daily settled wins / losses · last 14 days</div>
   <div class="paper-chart" id="paperChart"><div class="muted">Waiting for settled trades</div></div>
   <div class="subtitle" id="paperNote" style="margin-top:10px">Waiting for paper-trading journal...</div>
@@ -342,7 +345,7 @@ h1 {
 </div>
 
 <script>
-const $ = id => document.getElementById(id);
+const $ = id => document.getElementById(id);\nlet paperTradeMarkers = [];
 
 function money(value, digits = 4) {
   if (value === null || value === undefined || value === "") return "---";
@@ -487,6 +490,16 @@ function drawLivePriceChart() {
       ctx.lineTo(x(current.time), y(current.price));
       ctx.stroke();
     }
+  }
+  // Mark paper entry points in the rolling live chart.
+  for (const trade of paperTradeMarkers) {
+    const entryTime = Date.parse(trade.enteredAt), entryPrice = Number(trade.benchmarkAtEntry);
+    if (!Number.isFinite(entryTime) || entryTime < now - 300000 || !Number.isFinite(entryPrice)) continue;
+    const markerColor = trade.side === "yes" ? "#36e0a1" : "#ff6c79";
+    ctx.save(); ctx.fillStyle=markerColor; ctx.strokeStyle="#080d18"; ctx.lineWidth=2*ratio;
+    ctx.beginPath(); ctx.arc(x(entryTime),y(entryPrice),5*ratio,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.font=(9*ratio)+"px sans-serif"; ctx.fillText((trade.strategyId||"paper")+" "+trade.side.toUpperCase(),x(entryTime)+7*ratio,y(entryPrice)-7*ratio);
+    ctx.restore();
   }
   const latest = points[points.length - 1];
   const previous = points.length > 1 ? points[points.length - 2] : null;
@@ -1024,8 +1037,9 @@ async function updatePaperStats() {
     const trades = recent.trades || [];
     $("paperRecent").innerHTML = trades.length ? trades.slice(0, 8).map(t => {
       const status = t.status === "settled" ? (t.pnl > 0 ? "WIN" : "LOSS") : "OPEN";
+      const lifecycle = t.status === "settled" ? "Settled " + (t.result || "") : "Entry recorded · waiting official settlement";
       const color = status === "WIN" ? "green" : status === "LOSS" ? "red" : "yellow";
-      return '<div class="paper-trade"><span>' + t.side.toUpperCase() + ' · ' + t.ticker + '</span><strong class="' + color + '">' + status + (t.pnl === null ? "" : " · " + (t.pnl >= 0 ? "+$" : "-$") + Math.abs(t.pnl).toFixed(2)) + '</strong></div>';
+      return '<div class="paper-trade"><span>' + t.side.toUpperCase() + ' · ' + t.ticker + '<br><small>' + (t.strategy || t.strategyId || 'legacy') + ' · ' + lifecycle + '</small></span><strong class="' + color + '">' + status + (t.pnl === null ? "" : " · " + (t.pnl >= 0 ? "+$" : "-$") + Math.abs(t.pnl).toFixed(2)) + '</strong></div>';
     }).join("") : "No trades recorded yet.";
   } catch (error) {
     $("paperNote").textContent = "Paper journal: " + error.message;
