@@ -694,7 +694,7 @@ function connect() {
             // Normalize feed timestamps to milliseconds. Some CF payload
             // variants provide Unix seconds, others milliseconds or ISO text.
             let sourceTimestamp = typeof rawTimestamp === "string" &&
-              !/^\\d+(\\.\\d+)?$/.test(rawTimestamp)
+              !/^\d+(\.\d+)?$/.test(rawTimestamp)
               ? Date.parse(rawTimestamp)
               : Number(rawTimestamp);
             if (Number.isFinite(sourceTimestamp) && sourceTimestamp > 0 &&
