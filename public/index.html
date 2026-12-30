@@ -555,6 +555,17 @@ function acceptLiveChartSnapshot(data) {
     lastChartTimestamp = time;
     while (liveChartPoints.length && time - liveChartPoints[0].time > 300000) liveChartPoints.shift();
   }
+  // Drive trend analytics from each live server tick, not slower REST polling.
+  if (Number.isFinite(price) && price > 0) {
+    latestFeedData = data;
+    const sampleTime = Math.floor(Date.now() / 1000) * 1000;
+    const bucket = Math.floor(sampleTime / 1000);
+    if (typeof history !== "undefined" && bucket !== lastHistoryBucket) {
+      history.push({ price, time: sampleTime });
+      lastHistoryBucket = bucket;
+      while (history.length && sampleTime - history[0].time > 600000) history.shift();
+    }
+  }
   updateLiveChartFreshness();
   drawLivePriceChart();
 }
