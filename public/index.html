@@ -639,7 +639,7 @@ function updateHorizonCards() {
 function updateTrendIndicator() {
   const feed = latestFeedData;
   const now = Date.now();
-  const fresh = Number(feed && feed.cfTimestamp);
+  const fresh = Date.parse(feed && feed.indexDiagnostics && feed.indexDiagnostics.lastValidIndexAt) || Number(feed && feed.cfTimestamp);
   const points = history.filter(p => now - p.time <= 300000 && p.price > 0);
   const show = (label, strength, evidence, color) => {
     $("trendDirectionNow").textContent = label;
@@ -647,7 +647,7 @@ function updateTrendIndicator() {
     $("trendStrengthNow").textContent = strength;
     $("trendEvidenceNow").textContent = evidence;
   };
-  if (!feed || !Number.isFinite(fresh) || now - fresh > 5000 || points.length < 30 || points[0].time > now - 240000) {
+  if (!feed || !Number.isFinite(fresh) || now - fresh > 15000 || points.length < 30 || points[0].time > now - 240000) {
     show("WARMING UP · UNKNOWN", "Trend strength: not enough fresh history", "Requires fresh benchmark ticks and about 4 minutes of data; avoids labeling a few noisy ticks as a trend.", "yellow");
     return;
   }
@@ -867,19 +867,20 @@ function analyzeMarket() {
 
   // Sample analytics history once per second, rather than allowing 5Hz ticks
   // to overweight fast-feed bursts versus 1Hz periods or irregular gaps.
-  const bucket = Math.floor(sourceTime / 1000);
+  const sampleTime = Math.floor(now / 1000) * 1000;
+  const bucket = Math.floor(sampleTime / 1000);
   if (bucket !== lastHistoryBucket) {
-    history.push({ price, time: bucket * 1000 });
+    history.push({ price, time: sampleTime });
     lastHistoryBucket = bucket;
   }
-  while (history.length && sourceTime - history[0].time > 600000) history.shift();
+  while (history.length && sampleTime - history[0].time > 600000) history.shift();
   updateHorizonCards();
   updateTrendIndicator();
   updateVolatilityWatch();
   updateCompositeEngine();
 
   const getChange = seconds => {
-  const target = sourceTime - seconds * 1000;
+  const target = sampleTime - seconds * 1000;
   let old = null;
 
   for (let i = history.length - 1; i >= 0; i--) {
