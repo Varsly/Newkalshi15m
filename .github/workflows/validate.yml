@@ -1,0 +1,29 @@
+name: Validate XRP dashboard and repair agent
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-and-dependency-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install project dependencies
+        run: npm install
+      - name: Validate server JavaScript syntax
+        run: node --check server.js
+      - name: Validate AI repair agent syntax
+        run: node --check scripts/ai-repair-agent.mjs
+      - name: Check patch whitespace
+        run: git diff --check
