@@ -108,10 +108,25 @@ function predictionStats() {
     const prob = Math.max(0, Math.min(1, Number(p.yesProbability) / 100));
     return sum + Math.pow(prob - (p.result === "yes" ? 1 : 0), 2);
   }, 0) / resolved.length : null;
+  // Confidence tiers are scored against official settlement, not assumed to be true probabilities.
+  const tiers = [
+    { label: "50–59%", min: 50, max: 60 },
+    { label: "60–69%", min: 60, max: 70 },
+    { label: "70–79%", min: 70, max: 80 },
+    { label: "80–100%", min: 80, max: 101 }
+  ].map(tier => {
+    const samples = resolved.filter(p => {
+      const confidence = Math.max(Number(p.yesProbability), 100 - Number(p.yesProbability));
+      return confidence >= tier.min && confidence < tier.max;
+    });
+    const wins = samples.filter(p => p.side === p.result).length;
+    return { label: tier.label, samples: samples.length, accuracy: samples.length ? wins / samples.length * 100 : null };
+  });
   return { total: predictionJournal.predictions.length, resolved: resolved.length,
     pending: predictionJournal.predictions.filter(p => !p.result).length,
     correct, directionalAccuracy: resolved.length ? correct / resolved.length * 100 : null,
-    brierScore: brier, note: "Experimental forecast log; accuracy and Brier score are descriptive, not proof of a trading edge. Journal is ephemeral on Render free tier." };
+    brierScore: brier, confidenceTiers: tiers,
+    note: "Experimental forecast log; accuracy and Brier score are descriptive, not proof of a trading edge. Journal is ephemeral on Render free tier." };
 }
 
 let paperJournal = { trades: [], updatedAt: null };
