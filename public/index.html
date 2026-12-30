@@ -495,19 +495,25 @@ function drawLivePriceChart() {
     ctx.beginPath(); ctx.moveTo(pad.left, y(liveChartStrike)); ctx.lineTo(width - pad.right, y(liveChartStrike)); ctx.stroke(); ctx.restore();
   }
   if (points.length > 1) {
-    // Color each live tick segment by its direction: green rising, red falling,
-    // muted amber for flat/unchanged ticks. This preserves short reversals visibly.
-    ctx.lineWidth = 2 * ratio; ctx.lineJoin = "round"; ctx.lineCap = "round";
-    for (let i = 1; i < points.length; i++) {
-      const prev = points[i - 1], current = points[i];
-      const color = current.price > prev.price ? "#36e0a1"
-        : current.price < prev.price ? "#ff6c79" : "#899bb8";
-      ctx.strokeStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(x(prev.time), y(prev.price));
-      ctx.lineTo(x(current.time), y(current.price));
-      ctx.stroke();
+    // Quadratic midpoint smoothing reduces jagged visual jumps but keeps the
+    // sampled prices and latest marker intact (visual smoothing only).
+    const latest=points[points.length-1], first=points[0];
+    const netColor=latest.price>first.price?"#36e0a1":latest.price<first.price?"#ff6c79":"#66b7e8";
+    ctx.strokeStyle=netColor; ctx.lineWidth=2.4*ratio; ctx.lineJoin="round"; ctx.lineCap="round";
+    ctx.beginPath(); ctx.moveTo(x(first.time),y(first.price));
+    for(let i=1;i<points.length-1;i++){
+      const current=points[i], next=points[i+1];
+      const mx=(x(current.time)+x(next.time))/2, my=(y(current.price)+y(next.price))/2;
+      ctx.quadraticCurveTo(x(current.time),y(current.price),mx,my);
     }
+    ctx.lineTo(x(latest.time),y(latest.price)); ctx.stroke();
+    // Keep subtle green/red tick traces so direction changes remain readable.
+    ctx.globalAlpha=.20; ctx.lineWidth=1*ratio;
+    for(let i=1;i<points.length;i++){
+      ctx.strokeStyle=points[i].price>=points[i-1].price?"#36e0a1":"#ff6c79";
+      ctx.beginPath();ctx.moveTo(x(points[i-1].time),y(points[i-1].price));ctx.lineTo(x(points[i].time),y(points[i].price));ctx.stroke();
+    }
+    ctx.globalAlpha=1;
   }
   // Mark paper entry points in the rolling live chart.
   for (const trade of paperTradeMarkers) {
