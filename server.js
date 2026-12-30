@@ -1131,7 +1131,7 @@ function connect() {
 
 
 // GROQ INDEPENDENT SHADOW ANALYST: records forecasts only; never opens trades.
-const GROQ_MODEL = "openai/gpt-oss-20b";
+const GROQ_MODEL = "openai/gpt-oss-120b";
 const GROQ_INTERVAL_MS = 30000;
 const GROQ_MAX_CALLS_PER_UTC_DAY = 90; // conservative cap below published free-tier daily limits
 const GROQ_FILE = path.join(__dirname, "data", "groq-forecasts.json");
