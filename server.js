@@ -7,6 +7,7 @@ const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { resolveMarketStrike } = require("./lib/market-strike");
+const { evaluateResearchChallenger } = require("./lib/research-challenger");
 
 const app = express();
 
@@ -159,6 +160,14 @@ function evaluateShadowModels() {
     orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted
   });
   if (!forecast) return;
+  const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime))
+    ? (Date.parse(latest.marketCloseTime) - sampledAt) / 1000 : NaN;
+  forecast.challenger = evaluateResearchChallenger({
+    price: Number(latest.cfPrice), strike: Number(latest.strike),
+    return1mPct: forecast.features.return1mPct, return3mPct: forecast.features.return3mPct,
+    orderBookImbalance: forecast.features.orderBookImbalance,
+    yesBid: latest.yesBid, yesAsk: latest.yesAsk, secondsLeft, bookTrusted
+  });
   shadowJournal.predictions.push({ ticker, bucket, sampledAt: new Date(sampledAt).toISOString(),
     price: Number(latest.cfPrice), strike: Number(latest.strike), result: null, ...forecast });
   saveShadowJournal();
