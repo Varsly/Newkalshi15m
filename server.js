@@ -1507,6 +1507,35 @@ async function runGroqPaperDecision() {
 }
 setInterval(runGroqPaperDecision,GROQ_INTERVAL_MS);
 
+// Combined live-feed and paper-engine diagnostics. Read-only: this endpoint never changes trade state.
+app.get("/api/diagnostics", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const now = Date.now();
+  const tickAt = Number(latest.cfTimestamp || 0);
+  const tickAgeMs = tickAt > 0 ? now - tickAt : null;
+  const closeAt = Date.parse(latest.marketCloseTime || "");
+  const secondsToClose = Number.isFinite(closeAt) ? (closeAt - now) / 1000 : null;
+  const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
+  const quoteValues = [latest.yesBid, latest.yesAsk, latest.noBid, latest.noAsk].map(Number);
+  const quotesValid = quoteValues.every(Number.isFinite) && quoteValues.every(v => v > 0 && v < 1) &&
+    Number(latest.yesBid) < Number(latest.yesAsk) && Number(latest.noBid) < Number(latest.noAsk);
+  const groqSuccessAt = Date.parse(groqStatus.lastSuccessAt || "");
+  const groqAgeMs = Number.isFinite(groqSuccessAt) ? now - groqSuccessAt : null;
+  const checks = [
+    { id: "websocket", label: "Kalshi websocket", status: latest.connected ? "ok" : "warning", detail: latest.connected ? "Connected" : "Disconnected / reconnecting" },
+    { id: "xrp_tick", label: "XRP benchmark freshness", status: tickAgeMs !== null && tickAgeMs >= -30000 && tickAgeMs <= 15000 ? "ok" : "warning", ageMs: tickAgeMs, detail: tickAgeMs === null ? "No valid tick received yet" : "Last valid tick " + Math.max(0, Math.round(tickAgeMs / 1000)) + "s ago" },
+    { id: "strike", label: "Market strike", status: Number(latest.strike) > 0 && latest.marketTicker ? "ok" : "warning", detail: latest.marketTicker ? latest.marketTicker + " · strike " + latest.strike : "No active contract strike" },
+    { id: "orderbook", label: "Orderbook integrity", status: bookTrusted && quotesValid ? "ok" : "blocked", detail: bookTrusted && quotesValid ? "Trusted synchronized quotes" : orderbookHealth.note || "Untrusted or invalid quotes" },
+    { id: "paper_engine", label: "Paper engine", status: paperStatus.enabled ? "ok" : "warning", detail: paperStatus.enabled ? "Enabled · simulated only" : "Disabled" },
+    { id: "groq", label: "Groq forecast", status: !process.env.GROQ_API_KEY ? "off" : groqStatus.lastError ? "warning" : groqAgeMs !== null && groqAgeMs <= 120000 ? "ok" : "waiting", ageMs: groqAgeMs, detail: !process.env.GROQ_API_KEY ? "API key not configured" : groqStatus.lastError || (groqAgeMs === null ? "Waiting for first successful forecast" : "Last success " + Math.max(0, Math.round(groqAgeMs / 1000)) + "s ago") }
+  ];
+  const blockers = checks.filter(x => x.status === "blocked").map(x => x.id);
+  const warnings = checks.filter(x => x.status === "warning" || x.status === "waiting").map(x => x.id);
+  res.json({ at: new Date(now).toISOString(), overall: blockers.length ? "blocked" : warnings.length ? "degraded" : "healthy",
+    paperOnly: true, entriesAllowed: bookTrusted && quotesValid && tickAgeMs !== null && tickAgeMs <= 15000 && tickAgeMs >= -30000,
+    secondsToClose, checks, blockers, warnings });
+});
+
 // DASHBOARD STATUS ENDPOINT
 
 app.get("/api/status", (req, res) => {
