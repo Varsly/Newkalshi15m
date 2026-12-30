@@ -50,6 +50,20 @@ let cf1hzSid = null;
 let lastOrderbookSeq = null;
 let orderbookNeedsSnapshot = true;
 let lastSnapshotRequestAt = 0;
+const SNAPSHOT_MIN_INTERVAL_MS = 15000;
+const orderbookRecoveryStats = { crossEvents: 0, recoveredEvents: 0, persistentEvents: 0, snapshotRequests: 0, snapshotsReceived: 0, sequenceGaps: 0, lastCrossAt: null, lastRecoveryMs: null, maxRecoveryMs: 0, lastSnapshotAt: null, lastSequenceGapAt: null, recentEvents: [] };
+const ORDERBOOK_EVENTS_FILE = path.join(__dirname, "data", "orderbook-events.json");
+function recordOrderbookEvent(type, details = {}) {
+  const event = { at: new Date().toISOString(), type, ticker: latest.marketTicker, ...details };
+  orderbookRecoveryStats.recentEvents.unshift(event);
+  orderbookRecoveryStats.recentEvents = orderbookRecoveryStats.recentEvents.slice(0, 100);
+  try {
+    fs.mkdirSync(path.dirname(ORDERBOOK_EVENTS_FILE), { recursive: true });
+    fs.writeFileSync(ORDERBOOK_EVENTS_FILE, JSON.stringify({ stats: orderbookRecoveryStats, events: orderbookRecoveryStats.recentEvents }, null, 2));
+  } catch (error) { console.error("ORDERBOOK JOURNAL WRITE FAILED:", error.message); }
+  return event;
+}
+let activeCrossRecorded = false;
 let crossedBookSince = null;
 let crossRecoveryTimer = null;
 let lastTrustedBookAt = null;
@@ -661,8 +675,12 @@ function requestOrderbookSnapshot() {
 
   // Avoid flooding Kalshi with snapshot requests during a bad feed.
   const now = Date.now();
-  if (now - lastSnapshotRequestAt < 2000) return;
+  if (now - lastSnapshotRequestAt < SNAPSHOT_MIN_INTERVAL_MS) return;
   lastSnapshotRequestAt = now;
+  orderbookRecoveryStats.snapshotRequests++;
+  orderbookRecoveryStats.lastSnapshotAt = new Date(now).toISOString();
+  orderbookHealth.lastSnapshotRequestAt = orderbookRecoveryStats.lastSnapshotAt;
+  recordOrderbookEvent("snapshot_requested", { reason: orderbookHealth.status, cooldownMs: SNAPSHOT_MIN_INTERVAL_MS });
 
   ws.send(JSON.stringify({
     id: subId++,
@@ -722,6 +740,12 @@ function updateOrderbookQuotes() {
       ? "Brief cross detected; waiting for the next ordered update before requesting a resnapshot."
       : "Cross persisted; paper entries blocked and a fresh snapshot requested.";
     orderbookNeedsSnapshot = true;
+    if (!activeCrossRecorded) {
+      activeCrossRecorded = true;
+      orderbookRecoveryStats.crossEvents++;
+      orderbookRecoveryStats.lastCrossAt = new Date(now).toISOString();
+      recordOrderbookEvent("cross_detected", { severity: assessment.status, yesBid: bestYes, noBid: bestNo, combinedBid: assessment.combinedBid, excess: assessment.excess });
+    }
     const warning = "Order book crossed or out of sync";
     if (!latest.errors.includes(warning)) latest.errors = [warning, ...latest.errors].slice(0, 4);
     // Give a single transient update 750ms to self-correct. Persistent crosses
@@ -732,7 +756,9 @@ function updateOrderbookQuotes() {
         crossRecoveryTimer = null;
         if (crossedBookSince === observedSince && orderbookNeedsSnapshot) {
           orderbookHealth.status = "crossed_persistent";
-          orderbookHealth.note = "Cross did not self-correct within 750ms; requesting a fresh snapshot.";
+          orderbookRecoveryStats.persistentEvents++;
+          recordOrderbookEvent("cross_persisted", { durationMs: Date.now() - observedSince, combinedBid: orderbookHealth.combinedBid, excess: orderbookHealth.excess });
+          orderbookHealth.note = "Cross did not self-correct within 750ms; requesting a rate-limited fresh snapshot.";
           requestOrderbookSnapshot();
           broadcast();
         }
@@ -747,6 +773,14 @@ function updateOrderbookQuotes() {
       }));
     }
   } else if (assessment.status === "clean") {
+    if (activeCrossRecorded && crossedBookSince !== null) {
+      const recoveredMs = now - crossedBookSince;
+      orderbookRecoveryStats.recoveredEvents++;
+      orderbookRecoveryStats.lastRecoveryMs = recoveredMs;
+      orderbookRecoveryStats.maxRecoveryMs = Math.max(orderbookRecoveryStats.maxRecoveryMs, recoveredMs);
+      recordOrderbookEvent("cross_recovered", { recoveryMs: recoveredMs, yesBid: bestYes, noBid: bestNo, combinedBid: assessment.combinedBid });
+      activeCrossRecorded = false;
+    }
     crossedBookSince = null;
     if (crossRecoveryTimer) { clearTimeout(crossRecoveryTimer); crossRecoveryTimer = null; }
     orderbookHealth.status = "trusted";
@@ -1073,7 +1107,7 @@ function connect() {
             message.type === "orderbook_snapshot"
           ) {
             lastOrderbookSeq = message.seq;
-
+            orderbookRecoveryStats.snapshotsReceived++;
             if (ticker === latest.marketTicker) {
               orderBook.yes = {};
               orderBook.no = {};
@@ -1144,6 +1178,9 @@ function connect() {
 
               lastOrderbookSeq = message.seq;
               orderbookNeedsSnapshot = true;
+              orderbookRecoveryStats.sequenceGaps++;
+              orderbookRecoveryStats.lastSequenceGapAt = new Date().toISOString();
+              recordOrderbookEvent("sequence_gap", { previousSeq: lastOrderbookSeq, receivedSeq: message.seq, expectedSeq });
 
               clearOrderbook();
               requestOrderbookSnapshot();
@@ -1441,6 +1478,11 @@ app.get("/api/paper-trades", (req, res) => {
 });
 
 // Research-only model lab: shadow forecasts are never connected to paper entry decisions.
+app.get("/api/orderbook-recovery", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ stats: orderbookRecoveryStats, cooldownMs: SNAPSHOT_MIN_INTERVAL_MS, events: orderbookRecoveryStats.recentEvents });
+});
+
 app.get("/api/orderbook-health", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ ...orderbookHealth, lastSnapshotRequestAt: lastSnapshotRequestAt ? new Date(lastSnapshotRequestAt).toISOString() : null, entriesBlocked: orderbookNeedsSnapshot });
