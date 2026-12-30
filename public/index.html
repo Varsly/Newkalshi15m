@@ -217,6 +217,13 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
     <div class="subtitle" id="groqForecast" style="margin-top:7px">Waiting for a valid XRP snapshot and GROQ_API_KEY. Groq makes gated paper-only decisions; it never sends live orders.</div>
     <div class="subtitle" id="groqScore" style="margin-top:7px">Accuracy: -- · Settled forecasts: 0 · Free-tier call cap: 90/day</div>
   </div>
+  <div class="quick-tile" style="margin-top:14px">
+    <div class="label">Claude · independent audit (manual / free chat)</div>
+    <div class="subtitle" style="margin-top:6px">Build a sanitized review packet from recent forecasts, paper results and tick history. No API key is needed; Claude does not control the bot.</div>
+    <button id="claudeAuditBuild" type="button" style="margin-top:10px">Prepare Claude audit packet</button>
+    <div class="subtitle" id="claudeAuditStatus" style="margin-top:7px">Not generated yet.</div>
+    <textarea id="claudeAuditPacket" rows="7" readonly placeholder="Your review prompt will appear here. Copy it into Claude chat." style="width:100%;box-sizing:border-box;margin-top:8px"></textarea>
+  </div>
 </div>
 
 <div class="card">
@@ -1095,6 +1102,34 @@ async function updateQuickPanel() {
     $("quickActivity").textContent = error.message;
   }
 }
+async function prepareClaudeAuditPacket() {
+  const button = $("claudeAuditBuild");
+  const status = $("claudeAuditStatus");
+  const field = $("claudeAuditPacket");
+  button.disabled = true;
+  status.textContent = "Building sanitized audit packet…";
+  try {
+    const response = await fetch("/api/claude-audit-packet", { cache: "no-store" });
+    if (!response.ok) throw new Error("Audit packet endpoint returned " + response.status);
+    const data = await response.json();
+    field.value = data.prompt || "";
+    status.textContent = "Ready · " + data.packetSummary.groqForecasts + " Groq forecasts · " +
+      data.packetSummary.experimentalForecasts + " experimental forecasts · " +
+      data.packetSummary.paperTrades + " paper trades · " + data.packetSummary.tickSamples + " tick samples. " +
+      "Review packet contains no API credentials.";
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent += " Copied to clipboard — paste it into Claude.";
+    } catch (_) {
+      field.focus(); field.select();
+      status.textContent += " Clipboard permission unavailable; select and copy the text below.";
+    }
+  } catch (error) {
+    status.textContent = "Could not prepare audit packet: " + error.message;
+  } finally { button.disabled = false; }
+}
+$("claudeAuditBuild").addEventListener("click", prepareClaudeAuditPacket);
+
 $("detailsToggle").addEventListener("click", () => {
   const open = document.body.classList.toggle("show-details");
   $("detailsToggle").textContent = open ? "Hide detailed analytics" : "Show charts & detailed analytics";
