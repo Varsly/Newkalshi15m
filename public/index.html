@@ -270,8 +270,21 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
   </div>
   <div class="quick-tile" style="margin-top:14px">
     <div class="label">AI model lab · shadow ensemble</div>
-    <div class="value yellow" id="shadowModelDirection">Collecting clean history…</div>
-    <div class="subtitle" id="shadowModelForecast" style="margin-top:7px">Fast momentum (30s/90s) · MACD (6/13/5) · mean reversion · top-3 order flow · market-implied benchmark</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+      <div id="shadowYesTile" style="border:2px solid #1eaa80;background:rgba(30,170,128,.10);border-radius:12px;padding:14px 10px;text-align:center">
+        <div style="font-size:15px;font-weight:800;letter-spacing:1px;color:#35d6a2">▲ YES</div>
+        <div style="font-size:12px;color:#91a4b8;margin-top:4px">ABOVE STRIKE</div>
+        <div id="shadowYesPercent" style="font-size:29px;font-weight:900;color:#35d6a2;margin-top:10px">--%</div>
+        <div id="shadowYesStatus" style="font-size:12px;color:#91a4b8;margin-top:5px">Waiting for model</div>
+      </div>
+      <div id="shadowNoTile" style="border:2px solid #d65370;background:rgba(214,83,112,.10);border-radius:12px;padding:14px 10px;text-align:center">
+        <div style="font-size:15px;font-weight:800;letter-spacing:1px;color:#ff718c">▼ NO</div>
+        <div style="font-size:12px;color:#91a4b8;margin-top:4px">BELOW STRIKE</div>
+        <div id="shadowNoPercent" style="font-size:29px;font-weight:900;color:#ff718c;margin-top:10px">--%</div>
+        <div id="shadowNoStatus" style="font-size:12px;color:#91a4b8;margin-top:5px">Waiting for model</div>
+      </div>
+    </div>
+    <div class="subtitle" id="shadowModelForecast" style="margin-top:10px">Fast momentum (30s/90s) · MACD (6/13/5) · mean reversion · top-3 order flow · market-implied benchmark</div>
     <div class="subtitle" id="shadowModelScore" style="margin-top:7px">Settled: 0 · Brier: -- · Accuracy: --</div>
     <div class="subtitle" id="shadowModelWarning" style="margin-top:7px">Research only. Untrained and uncalibrated; does not control paper entries.</div>
   </div>
@@ -1197,10 +1210,14 @@ async function updateQuickPanel() {
     const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
       ? (shadowSide === "NO" ? 100 - Number(sm.yesProbability) : Number(sm.yesProbability))
       : null;
-    $("shadowModelDirection").textContent = sm
-      ? shadowSide + (shadowPercent === null || shadowSide === "NEUTRAL" ? "" : " · " + shadowPercent.toFixed(1) + "%")
-      : "Collecting clean history…";
-    $("shadowModelDirection").className = "value " + (shadowSide === "YES" ? "green" : shadowSide === "NO" ? "red" : "yellow");
+    const yesPct = sm && Number.isFinite(Number(sm.yesProbability)) ? Number(sm.yesProbability) : null;
+    const noPct = yesPct === null ? null : 100 - yesPct;
+    $("shadowYesPercent").textContent = yesPct === null ? "--%" : yesPct.toFixed(1) + "%";
+    $("shadowNoPercent").textContent = noPct === null ? "--%" : noPct.toFixed(1) + "%";
+    $("shadowYesStatus").textContent = shadowSide === "YES" ? "MODEL LEANS YES" : shadowSide === "NEUTRAL" ? "NO CLEAR LEAN" : "LOWER MODEL SCORE";
+    $("shadowNoStatus").textContent = shadowSide === "NO" ? "MODEL LEANS NO" : shadowSide === "NEUTRAL" ? "NO CLEAR LEAN" : "LOWER MODEL SCORE";
+    $("shadowYesTile").style.opacity = shadowSide === "NO" ? "0.68" : "1";
+    $("shadowNoTile").style.opacity = shadowSide === "YES" ? "0.68" : "1";
     $("shadowModelForecast").textContent = sm
       ? "Shadow ensemble · " + (sm.features?.bookTrusted ? "trusted book" : "book unavailable") +
         " | Challenger: " + (sm.challenger?.direction || "WAIT") +
