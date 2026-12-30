@@ -190,6 +190,22 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
     <span id="connection">Connecting</span>
   </div>
 </header>
+<div class="card" id="quickPanel">
+  <div class="label">Bot quick overview</div>
+  <div class="quick-grid">
+    <div class="quick-tile"><div class="label">Bot status</div><div class="value yellow" id="quickBot">Checking…</div></div>
+    <div class="quick-tile"><div class="label">XRP price</div><div class="value green" id="quickPrice">---</div></div>
+    <div class="quick-tile"><div class="label">Market strike</div><div class="value yellow" id="quickStrike">---</div></div>
+    <div class="quick-tile"><div class="label">Paper trades</div><div class="value" id="quickTrades">0</div></div>
+    <div class="quick-tile"><div class="label">Open positions</div><div class="value" id="quickOpen">0</div></div>
+    <div class="quick-tile"><div class="label">Win rate</div><div class="value" id="quickWin">--</div></div>
+    <div class="quick-tile"><div class="label">Paper P/L</div><div class="value" id="quickPnl">$0.00</div></div>
+    <div class="quick-tile"><div class="label">Kalshi / feed</div><div class="value yellow" id="quickFeed">Checking…</div></div>
+  </div>
+  <div class="subtitle" id="quickActivity" style="margin-top:12px">Loading bot activity…</div>
+  <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
+</div>
+
 
 <div class="card">
   <div class="label">Live XRP Benchmark Price</div>
@@ -1063,7 +1079,106 @@ async function updatePaperStats() {
   }
 }
 
-connectLiveChart();
+
+async function updateQuickPanel() {
+  try {
+    const [statusR, statsR, botR] = await Promise.all([
+      fetch('/api/status',{cache:'no-store'}), fetch('/api/paper-stats',{cache:'no-store'}), fetch('/api/paper-status',{cache:'no-store'})
+    ]);
+    if (!statusR.ok || !statsR.ok || !botR.ok) throw new Error('Dashboard data unavailable');
+    const status=await statusR.json(), stats=await statsR.json(), bot=await botR.json();
+    const age=bot.lastXrpTickAt ? Math.max(0,Math.round((Date.now()-Date.parse(bot.lastXrpTickAt))/1000)) : null;
+    const fresh=age!==null && age<=15;
+    $('quickBot').textContent=bot.enabled && fresh ? (bot.entries>0?'Running · traded':'Running · watching') : bot.enabled?'Feed stale':'Disabled';
+    $('quickBot').className='value '+(bot.enabled&&fresh?'green':'yellow');
+    $('quickPrice').textContent=money(status.cfPrice,6); $('quickStrike').textContent=money(status.strike,6);
+    $('quickTrades').textContent=stats.total ?? 0; $('quickOpen').textContent=stats.pending ?? 0;
+    $('quickWin').textContent=stats.winRate===null?'--':Number(stats.winRate).toFixed(1)+'%';
+    const pnl=Number(stats.grossPnl||0); $('quickPnl').textContent=(pnl>=0?'+
+update();
+setInterval(update, 1000);
+updatePaperStats();
+setInterval(updatePaperStats, 5000);
+updateForecastStats();
+setInterval(updateForecastStats, 10000);
+setInterval(analyzeMarket, 1000);
+
+// Background tabs throttle timers and may suspend WebSocket delivery. On return,
+// refresh every panel immediately and rebuild the live chart connection if stale.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    update();
+    updatePaperStats();
+    updateForecastStats();
+    analyzeMarket();
+    const age = lastChartTimestamp ? Date.now() - lastChartTimestamp : Infinity;
+    if (!liveChartSocket || liveChartSocket.readyState !== WebSocket.OPEN || age > 10000) {
+      try { if (liveChartSocket) liveChartSocket.close(); } catch (_) {}
+      clearTimeout(liveChartReconnectTimer);
+      connectLiveChart();
+    }
+    updateLiveChartFreshness();
+    drawLivePriceChart();
+  }
+});
+window.addEventListener("pageshow", () => {
+  update();
+  updatePaperStats();
+  updateForecastStats();
+  analyzeMarket();
+});
+
+
+</script>
+
+</body>
+</html>
+:'-
+update();
+setInterval(update, 1000);
+updatePaperStats();
+setInterval(updatePaperStats, 5000);
+updateForecastStats();
+setInterval(updateForecastStats, 10000);
+setInterval(analyzeMarket, 1000);
+
+// Background tabs throttle timers and may suspend WebSocket delivery. On return,
+// refresh every panel immediately and rebuild the live chart connection if stale.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    update();
+    updatePaperStats();
+    updateForecastStats();
+    analyzeMarket();
+    const age = lastChartTimestamp ? Date.now() - lastChartTimestamp : Infinity;
+    if (!liveChartSocket || liveChartSocket.readyState !== WebSocket.OPEN || age > 10000) {
+      try { if (liveChartSocket) liveChartSocket.close(); } catch (_) {}
+      clearTimeout(liveChartReconnectTimer);
+      connectLiveChart();
+    }
+    updateLiveChartFreshness();
+    drawLivePriceChart();
+  }
+});
+window.addEventListener("pageshow", () => {
+  update();
+  updatePaperStats();
+  updateForecastStats();
+  analyzeMarket();
+});
+
+
+</script>
+
+</body>
+</html>
+)+Math.abs(pnl).toFixed(2); $('quickPnl').className='value '+(pnl>=0?'green':'red');
+    $('quickFeed').textContent=(status.connected?'Kalshi connected':'Kalshi disconnected')+' · '+(bot.bookTrusted?'book trusted':'book syncing');
+    $('quickActivity').textContent=(bot.lastSignal||'Waiting for signal')+' · feed '+(age===null?'unknown':age+'s old')+' · ticker '+(bot.ticker||status.marketTicker||'not selected');
+  } catch(e) { $('quickBot').textContent='Dashboard data error'; $('quickActivity').textContent=e.message; }
+}
+$('detailsToggle').addEventListener('click',()=>{ const open=document.body.classList.toggle('show-details'); $('detailsToggle').textContent=open?'Hide detailed analytics':'Show charts & detailed analytics'; });
+\nconnectLiveChart();\nupdateQuickPanel();\nsetInterval(updateQuickPanel,2500);
 update();
 setInterval(update, 1000);
 updatePaperStats();
