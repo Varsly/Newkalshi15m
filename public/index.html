@@ -654,16 +654,19 @@ function updateTrendIndicator() {
   const now = Date.now();
   const fresh = Date.parse(feed && feed.indexDiagnostics && feed.indexDiagnostics.lastValidIndexAt) || Number(feed && feed.cfTimestamp);
   const points = history.filter(p => now - p.time <= 60000 && p.price > 0);
-  const show = (label, strength, evidence, color) => {
-    $("trendDirectionNow").textContent = label;
-    $("trendDirectionNow").className = "value " + color;
-    $("trendStrengthNow").textContent = strength;
-    $("trendEvidenceNow").textContent = evidence;
-    syncTopTickTrend();
+  // Write directly to the visible compact-panel elements. The old detailed
+  // analytics nodes are intentionally not in the DOM, so writing to them first
+  // used to throw and silently freeze this entire trend updater.
+  const signal = $("topTickTrend"), strengthEl = $("topTickStrength"), evidenceEl = $("topTickEvidence"), meter = $("topTrendMeterFill");
+  if (!signal || !strengthEl || !evidenceEl || !meter) return;
+  const show = (label, strength, evidence, color, score=0) => {
+    signal.textContent = label;
+    signal.className = "top-trend-signal " + color;
+    strengthEl.textContent = strength;
+    evidenceEl.textContent = evidence;
+    meter.style.width = Math.max(0,Math.min(100,score)) + "%";
+    meter.style.background = color === "green" ? "#36e0a1" : color === "red" ? "#ff6c79" : "#ffc857";
   };
-  // The quick-view trend is deliberately short-horizon: don't make users wait
-  // 4-5 minutes for a 5m baseline just to see whether the live tick stream works.
-  // Require 20 seconds of fresh sampled data, then use 15s/30s momentum + EMA6/13.
   if (!feed || !Number.isFinite(fresh) || now - fresh > 15000 || points.length < 20 || points[0].time > now - 20000) {
     show("COLLECTING TICKS · UNKNOWN", "Trend strength: warming up", "Needs a fresh benchmark feed and at least 20 seconds of samples; no direction inferred from a handful of ticks.", "yellow");
     return;
@@ -682,7 +685,7 @@ function updateTrendIndicator() {
     return null;
   };
   const p15 = past(15), p30 = past(30);
-  if (!p15 || !p30) {
+  if (!(p15 > 0) || !(p30 > 0)) {
     show("COLLECTING TICKS · UNKNOWN", "Trend strength: building 15s/30s baselines", "Waiting for a full 30-second sample window before showing short-term direction.", "yellow");
     return;
   }
@@ -693,10 +696,9 @@ function updateTrendIndicator() {
   const down = ema6 < ema13 && change15s < 0 && change30s < 0;
   const label = up ? "UPTREND" : down ? "DOWNTREND" : "SIDEWAYS / TRANSITION";
   const color = up ? "green" : down ? "red" : "yellow";
-  const strength = Math.min(100, Math.round(Math.abs(emaGap) * 180 + Math.abs(change15s) * 25 + Math.abs(change30s) * 12));
-  show(label, "Tick trend strength: " + strength + "/100 · EMA6/13 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%", "Fast EMA + 15s/30s momentum " + (up || down ? "aligned " + label.toLowerCase() : "mixed/flat") + " · 15s " + (change15s >= 0 ? "+" : "") + change15s.toFixed(4) + "% · 30s " + (change30s >= 0 ? "+" : "") + change30s.toFixed(4) + "%", color);
+  const score = Math.min(100, Math.round(Math.abs(emaGap) * 180 + Math.abs(change15s) * 25 + Math.abs(change30s) * 12));
+  show(label, "Tick trend strength: " + score + "/100 · EMA6/13 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%", "Fast EMA + 15s/30s momentum " + (up || down ? "aligned " + label.toLowerCase() : "mixed/flat") + " · 15s " + (change15s >= 0 ? "+" : "") + change15s.toFixed(4) + "% · 30s " + (change30s >= 0 ? "+" : "") + change30s.toFixed(4) + "%", color, score);
 }
-
 function updateVolatilityWatch() {
   const feed = latestFeedData, now = Date.now(), fresh = Number(feed && feed.cfTimestamp);
   const points = history.filter(p => now - p.time <= 60000 && p.price > 0);
