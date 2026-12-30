@@ -5,6 +5,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
+const { inspectBinaryBook } = require("./lib/orderbook-guard");
 
 const app = express();
 
@@ -49,6 +50,10 @@ let cf1hzSid = null;
 let lastOrderbookSeq = null;
 let orderbookNeedsSnapshot = true;
 let lastSnapshotRequestAt = 0;
+let crossedBookSince = null;
+let lastTrustedBookAt = null;
+let lastTrustedBookQuotes = null;
+const orderbookHealth = { status: "awaiting_snapshot", combinedBid: null, excess: null, crossDurationMs: 0, lastTrustedAt: null, lastSnapshotRequestAt: null, note: "Waiting for a synchronized Kalshi orderbook snapshot." };
 let refreshingMarket = false;
 
 const orderBook = {
@@ -688,45 +693,66 @@ function clearOrderbook() {
 function updateOrderbookQuotes() {
   const yesPrices = Object.keys(orderBook.yes)
     .filter(price => Number(orderBook.yes[price]) > 0)
-    .map(Number)
-    .filter(Number.isFinite);
-
+    .map(Number).filter(Number.isFinite);
   const noPrices = Object.keys(orderBook.no)
     .filter(price => Number(orderBook.no[price]) > 0)
-    .map(Number)
-    .filter(Number.isFinite);
-
+    .map(Number).filter(Number.isFinite);
   const bestYes = yesPrices.length ? Math.max(...yesPrices) : null;
   const bestNo = noPrices.length ? Math.max(...noPrices) : null;
 
-  // Publish the latest derived quotes even if the two sides momentarily
-  // cross. Hiding every quote made the UI look dead. A crossed book is
-  // flagged as non-tradable, and the paper trader already gates on this flag.
+  // Display raw derived quotes for diagnosis, but never use a crossed or
+  // incomplete book as an entry price.
   latest.yesBid = bestYes;
   latest.noBid = bestNo;
   latest.yesAsk = bestNo === null ? null : 1 - bestNo;
   latest.noAsk = bestYes === null ? null : 1 - bestYes;
 
-  if (bestYes !== null && bestNo !== null && bestYes + bestNo > 1.005) {
-    const warning = "Order book crossed or out of sync";
-    if (!latest.errors.includes(warning)) {
-      latest.errors = [warning, ...latest.errors].slice(0, 4);
-    }
-    orderbookNeedsSnapshot = true;
-    requestOrderbookSnapshot();
+  const assessment = inspectBinaryBook(bestYes, bestNo);
+  const now = Date.now();
+  orderbookHealth.combinedBid = assessment.combinedBid;
+  orderbookHealth.excess = assessment.excess;
 
-    console.log(
-      "ORDERBOOK CROSS WARNING:",
-      "YES:", bestYes,
-      "NO:", bestNo,
-      "TOTAL:", bestYes + bestNo,
-      "— quotes retained, paper entries paused, requesting snapshot"
-    );
-  } else {
+  if (assessment.status === "crossed_minor" || assessment.status === "crossed_severe") {
+    if (crossedBookSince === null) crossedBookSince = now;
+    const duration = now - crossedBookSince;
+    orderbookHealth.status = duration < 750 ? "crossed_recovering" : assessment.status;
+    orderbookHealth.crossDurationMs = duration;
+    orderbookHealth.note = duration < 750
+      ? "Brief cross detected; waiting for the next ordered update before requesting a resnapshot."
+      : "Cross persisted; paper entries blocked and a fresh snapshot requested.";
+    orderbookNeedsSnapshot = true;
+    const warning = "Order book crossed or out of sync";
+    if (!latest.errors.includes(warning)) latest.errors = [warning, ...latest.errors].slice(0, 4);
+    // Give a single transient update 750ms to self-correct. Persistent crosses
+    // trigger a rate-limited snapshot request. The trade gate stays closed throughout.
+    if (duration >= 750) {
+      requestOrderbookSnapshot();
+      console.log("ORDERBOOK CROSS:", JSON.stringify({
+        status: assessment.status, yesBid: bestYes, noBid: bestNo,
+        combinedBid: assessment.combinedBid, excess: assessment.excess,
+        durationMs: duration, action: "entries blocked; snapshot requested"
+      }));
+    }
+  } else if (assessment.status === "clean") {
+    crossedBookSince = null;
+    orderbookHealth.status = "trusted";
+    orderbookHealth.crossDurationMs = 0;
+    orderbookHealth.lastTrustedAt = new Date(now).toISOString();
+    orderbookHealth.note = "Current sequence is consistent and binary quotes are not crossed.";
+    lastTrustedBookAt = now;
+    lastTrustedBookQuotes = { yesBid: bestYes, noBid: bestNo, yesAsk: 1 - bestNo, noAsk: 1 - bestYes };
+    orderbookHealth.lastTrustedAt = new Date(now).toISOString();
     clearError("Order book crossed or out of sync");
     orderbookNeedsSnapshot = false;
+  } else {
+    orderbookHealth.status = "incomplete";
+    orderbookHealth.crossDurationMs = 0;
+    orderbookHealth.note = "Both sides need valid positive depth before paper entries can be considered.";
+    orderbookNeedsSnapshot = true;
   }
 
+  orderbookHealth.lastTrustedAt = lastTrustedBookAt ? new Date(lastTrustedBookAt).toISOString() : null;
+  orderbookHealth.lastTrustedQuotes = lastTrustedBookQuotes;
   broadcast();
 }
 
@@ -1401,6 +1427,11 @@ app.get("/api/paper-trades", (req, res) => {
 });
 
 // Research-only model lab: shadow forecasts are never connected to paper entry decisions.
+app.get("/api/orderbook-health", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ ...orderbookHealth, lastSnapshotRequestAt: lastSnapshotRequestAt ? new Date(lastSnapshotRequestAt).toISOString() : null, entriesBlocked: orderbookNeedsSnapshot });
+});
+
 app.get("/api/shadow-models", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(shadowModelStats());
