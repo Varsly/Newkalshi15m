@@ -41,3 +41,8 @@ test("missing quotes cannot pass the orderbook integrity check",()=>{
  const r=buildAtlasHealth({...healthy,yesBid:null},now);
  assert.ok(r.blockers.includes("orderbook"));
 });
+
+test("stale strike metadata blocks paper readiness",()=>{
+ const r=buildAtlasHealth({...healthy,strikeAt:now-121000},now);
+ assert.ok(r.blockers.includes("strike_freshness"));
+});
