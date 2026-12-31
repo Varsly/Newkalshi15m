@@ -4,10 +4,10 @@ const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 10000;
-const SYMBOL = process.env.WTI_SYMBOL || "CL=F";
-const POLL_MS = Math.max(15000, Number(process.env.WTI_POLL_MS) || 30000);
+const SYMBOL = process.env.WTI_MARKET_TICKER || "KXWTIFUTURE";
+const POLL_MS = Math.max(15000, Number(process.env.WTI_POLL_MS) || 15000);
 const history = [];
-let state = { status: "warming", symbol: SYMBOL, price: null, previousClose: null, changePct: null, timestamp: null, source: "Yahoo Finance chart (unofficial; may be delayed)", error: "Waiting for first quote" };
+let state = { status: "warming", symbol: SYMBOL, price: null, previousClose: null, changePct: null, timestamp: null, source: "Kalshi WTI one-month futures reference index", error: "Waiting for first quote" };
 let busy = false;
 
 function fetchJson(url) {
@@ -60,19 +60,36 @@ function analyse(rows) {
 async function refresh() {
   if (busy) return; busy = true;
   try {
-    const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(SYMBOL) + "?range=1d&interval=1m&includePrePost=true";
+    const url = "https://external-api-read.kalshi.com/trade-api/v2/margin/markets/" + encodeURIComponent(SYMBOL);
     const payload = await fetchJson(url);
-    const result = payload && payload.chart && payload.chart.result && payload.chart.result[0];
-    if (!result || !result.timestamp || !result.indicators || !result.indicators.quote || !result.indicators.quote[0]) { const providerError = payload && payload.chart && payload.chart.error; throw new Error("No WTI candles returned for " + SYMBOL + (providerError ? " · " + (providerError.description || providerError.code || JSON.stringify(providerError)) : " · response keys " + Object.keys(payload || {}).join(","))); }
-    const q = result.indicators.quote[0], rows = result.timestamp.map((t,i)=>({time:t*1000,open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i],volume:q.volume[i]})).filter(x=>Number.isFinite(x.close));
-    if (!rows.length) throw new Error("WTI feed returned no valid closes");
-    const meta = result.meta || {}, last = rows[rows.length-1], prior = Number(meta.chartPreviousClose || meta.previousClose || rows[0].close);
-    history.splice(0,history.length,...rows.slice(-390));
-    state = { status:"live-data", symbol:SYMBOL, price:last.close, previousClose:prior,
-      changePct:prior ? (last.close/prior-1)*100 : null, timestamp:new Date(last.time).toISOString(),
-      receivedAt:new Date().toISOString(), source:"Yahoo Finance chart (unofficial; quote timing may be delayed)",
-      currency:meta.currency || "USD", exchange:meta.exchangeName || "NYM", instrument:meta.shortName || "WTI Crude Oil Futures",
-      analysis:analyse(history), error:null };
+    const market = payload && payload.market;
+    if (!market) throw new Error("Kalshi returned no market object for " + SYMBOL);
+    const reference = market.reference_price || {};
+    const refRaw = Number(reference.price), sourceTs = Number(reference.ts_ms);
+    const contractSize = Number(market.contract_size), multiplier = Number(market.underlying_multiplier);
+    if (!Number.isFinite(refRaw) || refRaw <= 0) throw new Error("Kalshi reference price is missing or invalid");
+    if (!Number.isFinite(sourceTs) || sourceTs <= 0) throw new Error("Kalshi reference timestamp is missing");
+    if (!Number.isFinite(contractSize) || contractSize <= 0 || !Number.isFinite(multiplier) || multiplier <= 0) throw new Error("Kalshi contract conversion metadata is invalid");
+    const price = refRaw / (contractSize * multiplier);
+    if (!Number.isFinite(price) || price <= 0) throw new Error("Converted WTI price is invalid");
+    const sourceAgeMs = Date.now() - sourceTs;
+    const prior = history.length ? history[0].close : price;
+    const point = { time: sourceTs, open: price, high: price, low: price, close: price, volume: Number(market.volume_24h || 0) };
+    if (!history.length || history[history.length-1].time !== sourceTs) history.push(point);
+    while (history.length > 1200) history.shift();
+    const stale = sourceAgeMs < -30000 || sourceAgeMs > 60000;
+    state = { status: stale ? "stale" : "live-data", symbol: SYMBOL, price,
+      previousClose: prior, changePct: prior ? (price/prior-1)*100 : 0,
+      timestamp: new Date(sourceTs).toISOString(), receivedAt: new Date().toISOString(),
+      sourceAgeMs, source: "Kalshi public Perps API · Pyth constant one-month WTI futures index",
+      instrument: market.title || "WTI crude oil · constant one-month futures index",
+      currency: "USD", exchange: "Kalshi", contractSize, underlyingMultiplier: multiplier,
+      contractReferencePrice: refRaw, kalshiMarketPrice: Number(market.price),
+      bid: Number(market.bid), ask: Number(market.ask), volume24h: Number(market.volume_24h || 0),
+      openInterest: Number(market.open_interest || 0), marketStatus: market.status || "unknown",
+      schedule: market.schedule || null, analysis: analyse(history),
+      error: stale ? "Kalshi reference index timestamp is outside the 60-second freshness window" : null };
+    if (stale) console.warn("WTI reference price stale by " + sourceAgeMs + "ms");
   } catch (error) {
     state = { ...state, status:state.price ? "stale" : "error", error:String(error.message || error), attemptedAt:new Date().toISOString() };
     console.error("WTI FEED:", state.error);
@@ -82,7 +99,7 @@ app.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
 app.use(express.static(path.join(__dirname,"public")));
 app.get("/",(req,res)=>res.sendFile(path.join(__dirname,"public","wti.html")));
 app.get("/api/wti",(req,res)=>res.json({...state,pollMs:POLL_MS,paperOnly:true}));
-app.get("/api/wti-history",(req,res)=>res.json({symbol:SYMBOL,interval:"1m",points:history,paperOnly:true}));
+app.get("/api/wti-history",(req,res)=>res.json({symbol:SYMBOL,interval:"kalshi-reference-samples",points:history,paperOnly:true}));
 app.get("/healthz",(req,res)=>res.json({ok:true,service:"atlas-wti",feedStatus:state.status,updatedAt:state.receivedAt||null}));
 app.listen(PORT,()=>console.log("Atlas WTI listening on "+PORT+" · "+SYMBOL));
 refresh(); setInterval(refresh,POLL_MS);
