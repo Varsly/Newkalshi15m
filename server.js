@@ -465,6 +465,8 @@ function evaluatePaperEntry() {
       console.log("PAPER WAIT:", code, detail); paperStatus.lastReasonAt = now; paperStatus.lastReasonCode = code;
     }
   };
+  paperStatus.lastEvaluationAt = new Date(time).toISOString();
+  paperStatus.lastSignal = "Evaluating live paper signal";
   const baseline = seconds => {
     const point = [...paperHistory].reverse().find(p => p.time <= time - seconds * 1000);
     return point ? (price / point.price - 1) * 100 : null;
@@ -478,6 +480,11 @@ function evaluatePaperEntry() {
   if (oneMin === null) {
     paperStatus.lastSignal = "Warming up 1m history";
     reason("warming-history", "waiting for 60 seconds of timestamped XRP ticks"); return;
+  }
+  const tickAgeMs = Date.now() - time;
+  if (!Number.isFinite(tickAgeMs) || tickAgeMs > 15000 || tickAgeMs < -30000) {
+    paperStatus.lastSignal = "Waiting · XRP benchmark tick stale";
+    reason("stale-index-tick", "tick age ms=" + Math.round(tickAgeMs)); return;
   }
   const closeAt = latest.marketCloseTime ? Date.parse(latest.marketCloseTime) : NaN;
   const remaining = Number.isFinite(closeAt) ? (closeAt - Date.now()) / 1000 : NaN;
@@ -538,9 +545,9 @@ function evaluatePaperEntry() {
     savePaperJournal(); paperStatus.entries++; paperStatus.lastEntryAt=trade.enteredAt; entered++;
     console.log("PAPER ENTRY:",JSON.stringify(trade));
   }
-  paperStatus.lastSignal = entered ? "Paper entries: "+entered+" strategy profile(s)"+(calibrationMode ? " · temporary calibration mode" : " · normal filters") :
-    "No valid entry · "+(bookTrusted ? "strategy conditions or spread filters not met" : "book untrusted");
-  if (!entered) reason(bookTrusted ? "no-edge" : "untrusted-book", "profile candidates="+evaluated+"; filters deliberately prevent weak or unrealistic fills");
+  paperStatus.lastSignal = entered ? "Paper entries: "+entered+" strategy profile(s) · normal filters" :
+    "No entry this tick · "+(bookTrusted ? "momentum/strike-gap/quote-spread/entry-cost filters not met" : "orderbook integrity gate closed");
+  if (!entered) reason(bookTrusted ? "no-edge" : "untrusted-book", "profiles evaluated="+evaluated+"; 1m momentum="+(oneMin===null?"warming":oneMin.toFixed(5)+"%")+"; 3m="+(threeMin===null?"warming":threeMin.toFixed(5)+"%")+"; secondsToClose="+Math.round(remaining)+"; bookTrusted="+bookTrusted+"; quotes="+JSON.stringify({yesBid:latest.yesBid,yesAsk:latest.yesAsk,noBid:latest.noBid,noAsk:latest.noAsk}));
 }
 async function settlePaperTrades() {
   const pending = paperJournal.trades.filter(t => t.status === "pending");
@@ -1247,6 +1254,9 @@ function connect() {
               );
 
               updateOrderbookQuotes();
+              // Re-evaluate the paper gate as soon as a synchronized book update arrives,
+              // not only on the next benchmark tick. evaluatePaperEntry checks tick freshness.
+              evaluatePaperEntry();
             }
           }
 
@@ -1487,7 +1497,13 @@ app.get("/api/paper-status", (req, res) => {
     historyPoints: paperHistory.length,
     lastXrpTickAt: latest.cfTimestamp ? new Date(Number(latest.cfTimestamp)).toISOString() : null,
     ticker: latest.marketTicker,
-    bookTrusted: !orderbookNeedsSnapshot
+    lastEvaluationAt: paperStatus.lastEvaluationAt || null,
+    lastReasonCode: paperStatus.lastReasonCode || null,
+    lastReasonAt: paperStatus.lastReasonAt ? new Date(paperStatus.lastReasonAt).toISOString() : null,
+    bookTrusted: !orderbookNeedsSnapshot,
+    bookHealth: orderbookHealth.status,
+    quoteSnapshot: { yesBid:latest.yesBid,yesAsk:latest.yesAsk,noBid:latest.noBid,noAsk:latest.noAsk },
+    secondsToClose: Number.isFinite(Date.parse(latest.marketCloseTime)) ? Math.round((Date.parse(latest.marketCloseTime)-Date.now())/1000) : null
   });
 });
 app.get("/api/paper-learning", (req, res) => { res.set("Cache-Control", "no-store"); res.json(adaptiveLearning()); });
