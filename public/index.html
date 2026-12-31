@@ -172,7 +172,8 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
 .top-trend-card{background:#0b1321;border:1px solid #26344b;border-radius:12px;padding:15px;margin-top:12px}.top-trend-row{display:flex;justify-content:space-between;align-items:center;gap:8px}.top-trend-signal{font-size:24px;font-weight:800;margin:8px 0}.top-trend-strength{font-size:12px;color:#899bb8}.trend-meter{height:6px;background:#26344b;border-radius:5px;overflow:hidden;margin:10px 0}.trend-meter div{height:100%;width:0;background:#ffc857;transition:width .3s}
 .quick-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px; }
 .quick-tile { background:#0b1321; border:1px solid #26344b; border-radius:11px; padding:14px; min-width:0; }
-.quick-tile .value { font-size:22px; }\n#quickPrice{min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums;opacity:1;transition:none;contain:content}
+.quick-tile .value { font-size:22px; }\      <div id="atlasEntryAgreement" class="subtitle" style="margin-top:5px">TIMEFRAME AGREEMENT · waiting for 15s / 60s confirmation</div>
+n#quickPrice{min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums;opacity:1;transition:none;contain:content}
 .quick-action { border:1px solid #35445d; background:#172438; color:#e8eefb; border-radius:10px; padding:12px 15px; width:100%; font-weight:bold; margin-top:14px; }
 
 
@@ -2004,6 +2005,7 @@ async function refreshAtlasEntryExit(){
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   const a=document.getElementById("atlasEntryAction");if(a){a.textContent=p.action||"WAIT";a.className="value "+(String(p.action).includes("BUY")?"green":String(p.action).includes("SELL")?"red":"yellow");}
   set("atlasEntryReason",p.reason||"No decision reason");
+  set("atlasEntryAgreement","TIMEFRAME AGREEMENT · "+Number(p.signalAgreement&&p.signalAgreement.score||0)+"% · "+(p.signalAgreement&&p.signalAgreement.confirmed?"CONFIRMED":"WAITING FOR FOLLOW-THROUGH"));
   set("atlasEntryChecks","SPOT · "+(p.checks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · ")+" | SETUP · "+(p.setupDetail&&p.setupDetail.confirmation||"--")+" | REV "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.state:"")+" | PB "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.state:"")+" | TREND "+(p.setupDetail&&p.setupDetail.trend||"--")+" | CONTRACT · "+(p.contractChecks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · "));
   set("atlasExitRadar","EXIT RADAR · "+(p.exitRadar&&p.exitRadar.long||"long --")+" · "+(p.exitRadar&&p.exitRadar.short||"short --"));
   const c=document.getElementById("atlasContractCall");if(c){c.textContent=p.contractCall||"WAIT · CONTRACT EDGE UNKNOWN";c.className="value "+(String(p.contractCall).includes("WATCH")?"green":"yellow");}
