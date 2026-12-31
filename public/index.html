@@ -1300,7 +1300,20 @@ async function updateQuickPanel() {
     const fresh = age !== null && age <= 20;
     $("quickBot").textContent = bot.enabled && fresh ? (bot.entries > 0 ? "Running · traded" : "Running · watching") : bot.enabled ? "Feed stale" : "Disabled";
     $("quickBot").className = "value " + (bot.enabled && fresh ? "green" : "yellow");
-    $("quickPrice").textContent = money(status.cfPrice, 6);
+    // Keep the last valid benchmark price visible through brief REST/API fallbacks.
+    // Only replace it with a finite positive value; never blank the tile on a transient error.
+    const quickPriceEl = $("quickPrice");
+    const quickPriceValue = Number(status && status.cfPrice);
+    if (quickPriceEl && Number.isFinite(quickPriceValue) && quickPriceValue > 0) {
+      quickPriceEl.textContent = money(quickPriceValue, 6);
+      quickPriceEl.dataset.lastValidPrice = String(quickPriceValue);
+      quickPriceEl.title = "Latest valid XRP benchmark snapshot";
+    } else if (quickPriceEl && quickPriceEl.dataset.lastValidPrice) {
+      quickPriceEl.title = "Showing last valid XRP price; latest API response did not contain a valid tick";
+    } else if (quickPriceEl) {
+      quickPriceEl.textContent = "Waiting for tick";
+      quickPriceEl.title = "No valid XRP benchmark price received yet";
+    }
     $("quickStrike").textContent = money(status.strike, 6);
     $("quickTrades").textContent = stats.total ?? 0;
     $("quickOpen").textContent = stats.pending ?? 0;
