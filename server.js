@@ -8,6 +8,7 @@ const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-mode
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
+const { buildPulseEdgeLab, buildSignalQuality, simulateMarkout } = require("./lib/pulse-edge-lab");
 const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament } = require("./lib/model-lab-intelligence");
@@ -1800,6 +1801,18 @@ app.get("/api/orderbook-health", (req, res) => {
   res.json({ ...orderbookHealth, lastSnapshotRequestAt: lastSnapshotRequestAt ? new Date(lastSnapshotRequestAt).toISOString() : null, entriesBlocked: orderbookNeedsSnapshot });
 });
 
+app.get("/api/pulse-edge-lab", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const stats = pulseScalpStats();
+  const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
+  const quoteValues = [latest.yesBid, latest.yesAsk, latest.noBid, latest.noAsk].map(Number);
+  const quotesValid = quoteValues.every(Number.isFinite) && quoteValues.every(v => v > 0 && v < 1) &&
+    Number(latest.yesBid) < Number(latest.yesAsk) && Number(latest.noBid) < Number(latest.noAsk);
+  res.json({ edgeLab: buildPulseEdgeLab(pulseScalpJournal.predictions),
+    qualityGate: buildSignalQuality(stats.snapshot, { bookTrusted, quotesValid }),
+    paperMarkout: simulateMarkout(pulseScalpJournal.predictions, paperHistory),
+    paperOnly: true, updatedAt: new Date().toISOString() });
+});
 app.get("/api/pulse-scalp", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(pulseScalpStats());
