@@ -1988,7 +1988,7 @@ async function refreshPulseEdgeLab(){
   const d=document.getElementById("pulseEdge60");if(d)d.textContent="60s · reversal "+fmt(h["60s"]&&h["60s"].reversal)+" | pullback "+fmt(h["60s"]&&h["60s"].pullback);
   const g=document.getElementById("pulseQualityGate");if(g){g.textContent="SIGNAL QUALITY · "+(q.status||"UNKNOWN");g.className="value "+(q.allowed?"green":"yellow");}
   const qc=document.getElementById("pulseQualityChecks");if(qc)qc.textContent=(q.checks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · ");
-  const ms=document.getElementById("pulseMarkoutSummary");if(ms)ms.textContent="Paper markout · "+(m.trades||0)+" simulated setups · win rate "+(m.winRatePct===null||m.winRatePct===undefined?"--":m.winRatePct+"%")+" · mean net "+(m.meanNetPct===null||m.meanNetPct===undefined?"--":m.meanNetPct+"%")+" · total net "+(m.totalNetPct??"--")+"%";
+  const ms=document.getElementById("pulseMarkoutSummary");if(ms)ms.textContent="Paper markout · "+(m.trades||0)+" simulated setups · win rate "+(m.winRatePct===null||m.winRatePct===undefined?"--":m.winRatePct+"%")+" · mean net "+(m.meanNetPct===null||m.meanNetPct===undefined?"--":m.meanNetPct+"%")+" · total net "+(m.totalNetPct??"--")+"% · max DD "+(m.maxDrawdownPct??"--")+"% · PF "+(m.profitFactor??"--");
   const mc=document.getElementById("pulseMarkoutCosts");if(mc&&m.assumptions)mc.textContent="Assumed stop "+m.assumptions.stopPct+"% / target "+m.assumptions.targetPct+"% / round-trip cost "+m.assumptions.roundTripCostPct+"% · "+(m.status||"research");
  }catch(err){const g=document.getElementById("pulseQualityGate");if(g)g.textContent="EDGE LAB · API UNAVAILABLE";const a=document.getElementById("pulseEdgeEvidence");if(a)a.textContent=err.message;}
  finally{pulseEdgePollBusy=false;}
