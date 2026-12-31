@@ -31,3 +31,23 @@ test("pullback needs both short follow-through and medium trend alignment",()=>{
  const r=buildEntryExit({...snap,setup:"PULLBACK",horizons:{"15s":{direction:"UP"},"60s":{direction:"DOWN"}}},market,forecast,1000);
  assert.equal(r.action,"WATCH BUY XRP");
 });
+
+test("YES candidate reports aligned Kalshi YES-contract CVD without changing spot action",()=>{
+ const flow={windows:{"1m":{deltaContracts:12,trades:8}}};
+ const r=buildEntryExit(snap,market,forecast,1000,flow);
+ assert.equal(r.flowContext.status,"ALIGNED");
+ assert.equal(r.flowContext.candidateSide,"YES");
+ assert.equal(r.action,"BUY XRP");
+});
+test("NO candidate treats negative YES-contract CVD as aligned",()=>{
+ const flow={windows:{"1m":{deltaContracts:-9,trades:5}}};
+ const r=buildEntryExit(snap,market,{...forecast,yesProbability:20},1000,flow);
+ assert.equal(r.flowContext.candidateSide,"NO");
+ assert.equal(r.flowContext.status,"ALIGNED");
+});
+test("thin CVD sample remains informational rather than a gate",()=>{
+ const flow={windows:{"1m":{deltaContracts:15,trades:2}}};
+ const r=buildEntryExit(snap,market,forecast,1000,flow);
+ assert.equal(r.flowContext.status,"NO DATA");
+ assert.equal(r.contractCall,"PAPER YES WATCH");
+});
