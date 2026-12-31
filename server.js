@@ -302,6 +302,17 @@ function paperStats() {
     else if (trade.pnl < 0) daily[day].losses++;
     daily[day].pnl += Number(trade.pnl || 0);
   }
+  const outcomeRows = closed.filter(t => Number.isFinite(Number(t.oneMinChangePct)) && t.pnl !== null && t.pnl !== undefined);
+  const signalOutcome = ["weak","medium","strong"].map(bucket => {
+    const rows = outcomeRows.filter(t => {
+      const magnitude = Math.abs(Number(t.oneMinChangePct));
+      return bucket === "weak" ? magnitude < 0.005 : bucket === "medium" ? magnitude >= 0.005 && magnitude < 0.02 : magnitude >= 0.02;
+    });
+    const wins = rows.filter(t => Number(t.pnl) > 0).length;
+    return { bucket, sample: rows.length, wins, winRate: rows.length ? Number((wins / rows.length * 100).toFixed(1)) : null,
+      netPnl: Number(rows.reduce((sum,t) => sum + Number(t.pnl || 0),0).toFixed(4)),
+      avgPnl: rows.length ? Number((rows.reduce((sum,t) => sum + Number(t.pnl || 0),0) / rows.length).toFixed(4)) : null };
+  });
   return {
     strategy: "3-profile-momentum-v2", mode: "paper-only",
     total: paperJournal.trades.length,
