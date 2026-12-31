@@ -327,7 +327,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="label">ATLAS ENTRY / EXIT</div>
     <div id="atlasEntryAction" class="value yellow" style="font-size:22px;margin-top:7px">WAIT · COLLECTING LIVE DATA</div>
     <div id="atlasEntryReason" class="subtitle" style="margin-top:5px">Checking live data and setup confirmation.</div>
-    <div id="atlasEntryAgreement" class="subtitle" style="margin-top:5px">TIMEFRAME AGREEMENT · waiting for 15s / 60s confirmation</div>
+    <div id="atlasEntryAgreement" class="subtitle" style="margin-top:5px">TIMEFRAME CHECKS · waiting for 15s / 60s confirmation</div>
     <div id="atlasFlowContext" class="subtitle" style="margin-top:4px">KALSHI CVD · waiting for trade-flow context</div>
     <div id="atlasExitRadar" class="subtitle" style="margin-top:6px">EXIT RADAR · no simulated position open</div>
     <div id="atlasContractCall" class="subtitle" style="margin-top:5px">CONTRACT · WAITING FOR QUOTES</div>
@@ -2007,7 +2007,7 @@ async function refreshAtlasEntryExit(){
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   const a=document.getElementById("atlasEntryAction");if(a){a.textContent=p.action||"WAIT";a.className="value "+(String(p.action).includes("BUY")?"green":String(p.action).includes("SELL")?"red":"yellow");}
   set("atlasEntryReason",p.reason||"No decision reason");
-  set("atlasEntryAgreement","TIMEFRAME AGREEMENT · "+Number(p.signalAgreement&&p.signalAgreement.score||0)+"% · "+(p.signalAgreement&&p.signalAgreement.confirmed?"CONFIRMED":"WAITING FOR FOLLOW-THROUGH"));
+  set("atlasEntryAgreement","TIMEFRAME CHECKS · "+Number(p.signalAgreement&&p.signalAgreement.score||0)+"% PASSED · "+(p.signalAgreement&&p.signalAgreement.confirmed?"CONFIRMED":"WAITING FOR FOLLOW-THROUGH"));
   set("atlasFlowContext","KALSHI CVD · "+(p.flowContext&&p.flowContext.status||"NO DATA")+" · "+(p.flowContext&&p.flowContext.trades||0)+" trades · Δ "+(p.flowContext&&p.flowContext.deltaContracts!=null?p.flowContext.deltaContracts:"--")+" YES contracts · context only");
   set("atlasEntryChecks","SPOT · "+(p.checks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · ")+" | SETUP · "+(p.setupDetail&&p.setupDetail.confirmation||"--")+" | REV "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.state:"")+" | PB "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.state:"")+" | TREND "+(p.setupDetail&&p.setupDetail.trend||"--")+" | CONTRACT · "+(p.contractChecks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · "));
   set("atlasExitRadar","EXIT RADAR · "+(p.exitRadar&&p.exitRadar.long||"long --")+" · "+(p.exitRadar&&p.exitRadar.short||"short --"));
