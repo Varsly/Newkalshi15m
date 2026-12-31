@@ -1492,7 +1492,7 @@ async function updateQuickPanel() {
     const directionalMode = !!(sm && sm.forecastMode === "xrp_direction_only");
     const shadowSide = directionalMode ? (sm.direction === "UP" ? "UP" : sm.direction === "DOWN" ? "DOWN" : "NEUTRAL") : (sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL");
     const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability)) ? Math.max(Number(sm.yesProbability),100-Number(sm.yesProbability)) : null;
-    const yesPct = sm && Number.isFinite(Number(sm.yesProbability)) ? Number(sm.yesProbability) : null;
+    const yesPct = directionalMode ? (Number.isFinite(Number(sm.directionProbability)) ? Number(sm.directionProbability) : null) : (sm && Number.isFinite(Number(sm.yesProbability)) ? Number(sm.yesProbability) : null);
     const noPct = yesPct === null ? null : 100 - yesPct;
     $("shadowYesPercent").textContent = yesPct === null ? "--%" : yesPct.toFixed(1) + "%";
     if (yesPct !== null) { shadowProbabilityHistory.push(yesPct); if (shadowProbabilityHistory.length > 60) shadowProbabilityHistory.shift(); }
@@ -1505,7 +1505,7 @@ async function updateQuickPanel() {
       $("shadowModelConfidence").textContent = "XRP price direction · not a Kalshi YES/NO contract probability";
       $("shadowModelForecast").textContent = "Price momentum · RSI · fast price action · MACD · no contract strike";
       $("shadowModelWarning").textContent = sm.warning || "XRP direction research only · not a YES/NO contract forecast · paper trader unaffected.";
-      $("shadowModelRing").querySelector("small").textContent = "UP SCORE";
+      $("shadowModelRing").querySelector("small").textContent = "UP PROB.";
       $("shadowYesPercent").parentElement.querySelector("b").textContent = "UP";
       $("shadowYesPercent").parentElement.querySelector("small").textContent = "XRP DIRECTION";
       $("shadowNoPercent").parentElement.querySelector("b").textContent = "DOWN";
@@ -1521,7 +1521,7 @@ async function updateQuickPanel() {
     $("shadowResolvedMetric").textContent = shadow.resolved ?? 0;
     $("shadowBrierMetric").textContent = shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(3);
     $("shadowAccuracyMetric").textContent = shadow.accuracy == null ? "--" : Number(shadow.accuracy).toFixed(1) + "%";
-    $("shadowChartRange").textContent = shadowProbabilityHistory.length + " snapshots · rolling";
+    $("shadowChartRange").textContent = directionalMode ? shadowProbabilityHistory.length + " snapshots · XRP UP probability" : shadowProbabilityHistory.length + " snapshots · YES contract probability";\n    const chartLegend = $("shadowChartProbabilityLegend"); if (chartLegend) chartLegend.textContent = directionalMode ? "XRP UP probability" : "YES contract probability";
     drawShadowProbabilityChart();
     $("shadowNoPercent").textContent = noPct === null ? "--%" : noPct.toFixed(1) + "%";
     // Legacy tile IDs were removed in the chart-first redesign; guard these
