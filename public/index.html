@@ -1351,10 +1351,12 @@ async function updateQuickPanel() {
       " | Challenger − Champion Brier: " + (comparison.brierDeltaChallengerMinusChampion == null ? "--" : Number(comparison.brierDeltaChallengerMinusChampion).toFixed(4));
     const wf = comparison.walkForward || {};
     const wfC = wf.champion || {}, wfH = wf.challenger || {};
-    $("atlasWalkForward").textContent = "70/30 chronological holdout · Champion " + (wfC.status || "WARMING") +
+    const walkForwardText = "70/30 chronological holdout · Champion " + (wfC.status || "WARMING") +
       " (" + (wfC.testCount || 0) + " later samples, Brier " + (wfC.testBrier == null ? "--" : Number(wfC.testBrier).toFixed(4)) +
       ") · Challenger " + (wfH.status || "WARMING") + " (" + (wfH.testCount || 0) + " later samples, Brier " +
       (wfH.testBrier == null ? "--" : Number(wfH.testBrier).toFixed(4)) + ") · promotion disabled";
+    const walkForwardEl = $("atlasWalkForward");
+    if (walkForwardEl) walkForwardEl.textContent = walkForwardText;
     const sm = shadow.latest || null;
     const shadowSide = sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL";
     const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
