@@ -1769,7 +1769,30 @@ connect();
 // The websocket handler updates latest.cfPrice; this timer builds a continuous local
 // history from that latest value, provided the benchmark source timestamp is fresh.
 // This separates sample accumulation from feed message frequency and market-book events.
+let shadowHistoryRehydrated = false;
 function sampleShadowHistory() {
+  // Rehydrate once from the main live XRP history at process startup. Shadow's
+  // own file may be ephemeral on Render, while paperHistory is loaded/maintained
+  // by the primary feed engine. Keep only finite, recent timestamped points.
+  if (!shadowHistoryRehydrated) {
+    shadowHistoryRehydrated = true;
+    const cutoff = Date.now() - 14400000;
+    if (Array.isArray(paperHistory) && paperHistory.length) {
+      const merged = shadowHistory.concat(paperHistory.filter(p => {
+        const t = Number(p.time), v = Number(p.price);
+        return Number.isFinite(t) && t >= cutoff && t <= Date.now() && Number.isFinite(v) && v > 0;
+      }).map(p => ({ time: Number(p.time), price: Number(p.price) })));
+      merged.sort((a, b) => a.time - b.time);
+      const deduped = [];
+      for (const point of merged) {
+        const last = deduped[deduped.length - 1];
+        if (!last || point.time > last.time) deduped.push(point);
+        else if (point.time === last.time) deduped[deduped.length - 1] = point;
+      }
+      shadowHistory.splice(0, shadowHistory.length, ...deduped.slice(-30000));
+      console.info("SHADOW HISTORY REHYDRATED:", JSON.stringify({ sharedHistoryCount: paperHistory.length, usableCount: shadowHistory.length, oldestAgeMs: shadowHistory.length ? Date.now() - shadowHistory[0].time : null }));
+    }
+  }
   const price = Number(latest.cfPrice);
   const sourceTimestamp = Number(latest.cfTimestamp);
   const now = Date.now();
