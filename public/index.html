@@ -1193,42 +1193,48 @@ async function updateQuickPanel() {
   // Do not let slow optional AI/diagnostic requests pile up and overwrite newer snapshots.
   if (quickPanelUpdateInFlight) return;
   quickPanelUpdateInFlight = true;
-  const safeFetch = (url) => fetch(url, { cache: "no-store", signal: AbortSignal.timeout(7000) });
-  // Each endpoint fails independently: a Groq/stats timeout must not freeze
-  // the live price, chart, bot status, or other panels for the whole refresh.
-  const fallback = data => ({ ok: true, json: async () => data });
+  // Parse and validate each endpoint independently. A single bad response must
+  // never abort updates for all the other lower-dashboard panels.
+  const safeJson = async (url, fallbackData) => {
+    try {
+      const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(7000) });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return await response.json();
+    } catch (error) {
+      return Object.assign({}, fallbackData, { _apiError: url + " · " + String(error.message || error).slice(0,100) });
+    }
+  };
   let dashboardPhase = "fetching APIs";
   try {
-    const [statusR, statsR, botR, groqR, groqStatsR, shadowR, bookR, recoveryR, diagnosticsResponse] = await Promise.all([
-      safeFetch("/api/status").catch(() => fallback(latestFeedData || {connected:false})),
-      safeFetch("/api/paper-stats").catch(() => fallback({total:0,pending:0,winRate:null,grossPnl:0,daily:[],feeNote:"Stats API timed out"})),
-      safeFetch("/api/paper-status").catch(() => fallback({enabled:false,historyPoints:0,bookTrusted:false,entries:0,lastSignal:"Paper status API timed out"})),
-      safeFetch("/api/groq-status").catch(() => fallback({configured:false,status:"Groq status API timed out"})),
-      safeFetch("/api/groq-stats").catch(() => fallback({resolved:0,pending:0,callsToday:0,dailyCallCap:0})),
-      safeFetch("/api/shadow-models").catch(() => null),
-      safeFetch("/api/orderbook-health").catch(() => null),
-      safeFetch("/api/orderbook-recovery").catch(() => null),
-      safeFetch("/api/diagnostics").catch(() => null)
+    const [status, stats, bot, groq, groqStats, shadow, bookHealth, recovery, diagnostics] = await Promise.all([
+      safeJson("/api/status", latestFeedData || {connected:false}),
+      safeJson("/api/paper-stats", {total:0,pending:0,winRate:null,grossPnl:0,daily:[],feeNote:"Stats API unavailable"}),
+      safeJson("/api/paper-status", {enabled:false,historyPoints:0,bookTrusted:false,entries:0,lastSignal:"Paper status API unavailable"}),
+      safeJson("/api/groq-status", {configured:false,status:"Groq status API unavailable"}),
+      safeJson("/api/groq-stats", {resolved:0,pending:0,callsToday:0,dailyCallCap:0}),
+      safeJson("/api/shadow-models", {total:0,resolved:0,brierScore:null,accuracy:null,note:"Shadow model API unavailable"}),
+      safeJson("/api/orderbook-health", null),
+      safeJson("/api/orderbook-recovery", null),
+      safeJson("/api/diagnostics", null)
     ]);
-    const failedApis = [
-      !statusR.ok && "/api/status", !statsR.ok && "/api/paper-stats",
-      !botR.ok && "/api/paper-status", !groqR.ok && "/api/groq-status",
-      !groqStatsR.ok && "/api/groq-stats"
-    ].filter(Boolean);
+    const apiErrors = [status,stats,bot,groq,groqStats,shadow,bookHealth,recovery,diagnostics]
+      .filter(x => x && x._apiError).map(x => x._apiError);
+    if (apiErrors.length) $("quickActivity").textContent = "Some panels using safe fallback · " + apiErrors.join(" | ");
+
     if (failedApis.length) $("quickActivity").textContent = "Partial API outage · " + failedApis.join(", ") + " · remaining panels continue updating.";
     if (!shadowR || !shadowR.ok) {
       $("shadowModelDirection").textContent = "Model lab temporarily unavailable";
       $("shadowModelWarning").textContent = "The core dashboard is still updating; research model API did not respond.";
     }
-    const status = await statusR.json();
-    const stats = await statsR.json();
-    const bot = await botR.json();
-    const groq = await groqR.json();
-    const groqStats = await groqStatsR.json();
-    const shadow = shadowR && shadowR.ok ? await shadowR.json() : { total: 0, resolved: 0, brierScore: null, accuracy: null, note: "Shadow model API temporarily unavailable." };
-    const bookHealth = bookR && bookR.ok ? await bookR.json() : null;
-    const recovery = recoveryR && recoveryR.ok ? await recoveryR.json() : null;
-    const diagnosticsR = diagnosticsResponse;
+    // API data already parsed independently above.
+
+
+
+
+
+
+
+    const diagnosticsR = diagnostics;
     // The compact dashboard owns the header heartbeat; legacy detailed polling is disabled here.
     const header = $("connection");
     const headerDot = $("dot");
