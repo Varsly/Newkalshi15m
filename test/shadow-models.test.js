@@ -43,3 +43,13 @@ test("scores settled outcomes with Brier score", () => {
   assert.equal(result.accuracy, 100);
   assert.equal(result.brierScore, 0.04);
 });
+
+test("uses live spot MFI component and omits it when the feed is stale", () => {
+  const input = { history: history(), price: 0.518, strike: 0.51, timestamp: 1_180_000, bookTrusted: false };
+  const live = buildShadowForecast({ ...input, spotMfi: { status: "LIVE", tradeAgeMs: 500, timeframes: { "15s": { ready: true, value: 68 } } } });
+  const stale = buildShadowForecast({ ...input, spotMfi: { status: "STALE", tradeAgeMs: 45000, timeframes: { "15s": { ready: true, value: 68 } } } });
+  assert.ok(live.componentsUsed.includes("mfi14SpotFast"));
+  assert.equal(live.features.mfi14SpotFast, 68);
+  assert.ok(!stale.componentsUsed.includes("mfi14SpotFast"));
+  assert.equal(stale.features.mfi14SpotFast, null);
+});
