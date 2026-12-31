@@ -316,21 +316,6 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="quick-tile"><div class="label">Kalshi / orderbook</div><div class="value yellow" id="quickFeed">Checking…</div></div>
   </div>
   <div class="subtitle" id="quickActivity" style="margin-top:12px">Waiting for live bot activity…</div>
-  <div class="quick-tile" id="cvdPanel" style="margin-top:10px;padding:12px 14px">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-      <div><div class="label">CVD · FLOW HISTOGRAM</div><div class="subtitle" style="font-size:10px">Kalshi contract taker flow · UP (+) / DOWN (−)</div></div>
-      <strong id="cvdCompactSide" class="value yellow" style="font-size:15px;margin:0">WAIT</strong>
-    </div>
-    <div class="cvd-histogram" aria-label="Signed CVD histogram">
-      <div class="cvd-hist-row"><span>15s</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar15"></div><div class="cvd-bar negative" id="cvdBar15Neg"></div></div><b id="cvdVal15">--</b></div>
-      <div class="cvd-hist-row"><span>1m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar1m"></div><div class="cvd-bar negative" id="cvdBar1mNeg"></div></div><b id="cvdVal1m">--</b></div>
-      <div class="cvd-hist-row"><span>5m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar5m"></div><div class="cvd-bar negative" id="cvdBar5mNeg"></div></div><b id="cvdVal5m">--</b></div>
-    </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:7px">
-      <span id="cvdStatus" class="subtitle">Waiting for prints</span>
-      <span id="cvdCompactMeta" class="subtitle">0 prints · signed contracts</span>
-    </div>
-  </div>
   <div class="quick-tile" id="entrySummary" style="margin-top:10px;padding:14px">
     <div class="label">ATLAS ENTRY / EXIT</div>
     <div id="atlasEntryAction" class="value yellow" style="font-size:22px;margin-top:7px">WAIT · COLLECTING LIVE DATA</div>
@@ -347,6 +332,21 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="subtitle" id="atlasForecast" style="margin-top:7px">Building a fresh XRP/Kalshi model snapshot…</div>
     <div class="subtitle" id="atlasScore" style="margin-top:7px">Resolved forecasts: 0 · Accuracy: --</div>
     <div class="subtitle" id="atlasHealth" style="margin-top:7px">Local model · no external AI provider · paper-only.</div>
+  </div>
+  <div class="quick-tile" id="cvdPanel" style="margin-top:10px;padding:12px 14px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <div><div class="label">CVD · FLOW HISTOGRAM</div><div class="subtitle" style="font-size:10px">Kalshi contract taker flow · UP (+) / DOWN (−)</div></div>
+      <strong id="cvdCompactSide" class="value yellow" style="font-size:15px;margin:0">WAIT</strong>
+    </div>
+    <div class="cvd-histogram" aria-label="Signed CVD histogram">
+      <div class="cvd-hist-row"><span>15s</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar15"></div><div class="cvd-bar negative" id="cvdBar15Neg"></div></div><b id="cvdVal15">--</b></div>
+      <div class="cvd-hist-row"><span>1m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar1m"></div><div class="cvd-bar negative" id="cvdBar1mNeg"></div></div><b id="cvdVal1m">--</b></div>
+      <div class="cvd-hist-row"><span>5m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar5m"></div><div class="cvd-bar negative" id="cvdBar5mNeg"></div></div><b id="cvdVal5m">--</b></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:7px">
+      <span id="cvdStatus" class="subtitle">Waiting for prints</span>
+      <span id="cvdCompactMeta" class="subtitle">0 prints · signed contracts</span>
+    </div>
   </div>
   <div class="quick-tile" id="pulseScopePanel" style="margin-top:14px;padding:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
