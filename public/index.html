@@ -637,20 +637,24 @@ function acceptLiveChartSnapshot(data, source = "feed") {
 }
 
 function update15mSessionTrend() {
-  const badge = $("session15mTrend");
-  if (!badge) return;
-  const now = Date.now();
-  const points = history.filter(p => Number.isFinite(p.time) && Number.isFinite(p.price) && p.price > 0 && now - p.time <= 900000);
-  const latest = points[points.length - 1];
-  const first = points.find(p => latest && p.time <= latest.time - 900000);
-  const set = (text, cls) => { badge.textContent = "15M SESSION · " + text; badge.className = "session-trend-badge " + cls; };
-  if (!latest || now - latest.time > 8000) { set("FEED STALE", "wait"); return; }
-  if (!first) { set("COLLECTING " + Math.max(0, Math.floor((latest.time - points[0].time) / 60000)) + "/15M", "wait"); return; }
-  const move = (latest.price / first.price - 1) * 100;
-  const threshold = 0.015;
-  if (move > threshold) set("▲ UP " + move.toFixed(3) + "%", "up");
-  else if (move < -threshold) set("▼ DOWN " + move.toFixed(3) + "%", "down");
-  else set("↔ FLAT " + (move >= 0 ? "+" : "") + move.toFixed(3) + "%", "flat");
+ const badge=$("session15mTrend");if(!badge)return;const now=Date.now(),feed=latestFeedData,fresh=Number(feed&&feed.cfTimestamp);
+ const points=history.filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.price)&&p.price>0&&now-p.time<=900000),latest=points[points.length-1];
+ const set=(t,cls,title)=>{badge.textContent="15M SESSION · "+t;badge.className="session-trend-badge "+cls;badge.title=title||"";};
+ if(!feed||!Number.isFinite(fresh)||now-fresh>8000||!latest){set("FEED STALE","wait");return;}
+ if(points.length<30||latest.time-points[0].time<240000){set("COLLECTING HISTORY","wait","Full composite 15-minute trend indicators warming up.");return;}
+ const price=Number(feed.cfPrice),strike=Number(feed.strike),closes=points.map(p=>p.price);if(!(price>0)||!(strike>0)){set("WAIT · PRICE / STRIKE","wait");return;}
+ const ema=period=>{const a=2/(period+1);let v=closes[0];for(let i=1;i<closes.length;i++)v=a*closes[i]+(1-a)*v;return v;},trend=ema(9)>ema(21)?1:ema(9)<ema(21)?-1:0;
+ const past=sec=>{const t=latest.time-sec*1000;for(let i=points.length-1;i>=0;i--)if(points[i].time<=t)return points[i].price;return null;},p60=past(60),p180=past(180),p900=points[0].price;
+ if(!p60||!p180||!(p900>0)){set("COLLECTING HISTORY","wait");return;}
+ const roc60=(price/p60-1)*100,roc180=(price/p180-1)*100,roc900=(price/p900-1)*100;let gains=0,losses=0,count=0;
+ for(let i=Math.max(1,closes.length-15);i<closes.length;i++){const d=closes[i]-closes[i-1];if(d>0)gains+=d;else losses-=d;count++;}
+ const avgGain=gains/Math.max(count,1),avgLoss=losses/Math.max(count,1),rsi=avgLoss===0?100:100-100/(1+avgGain/avgLoss),accel=roc60-roc180/3,gap=(price/strike-1)*100;
+ let score=trend*22+Math.max(-18,Math.min(18,roc60*180))+Math.max(-14,Math.min(14,roc180*65))+Math.max(-12,Math.min(12,accel*160))+Math.max(-10,Math.min(10,(rsi-50)*.4))+(gap>0?Math.min(12,gap*100):Math.max(-12,gap*100));
+ if((rsi>75&&score>0)||(rsi<25&&score<0))score*=.82;
+ const trusted=!(feed.errors&&feed.errors.includes("Order book crossed or out of sync"))&&feed.yesBid!==null&&feed.noBid!==null;
+ if(trusted){const y=Number(feed.yesBid),n=Number(feed.noBid);if(Number.isFinite(y)&&Number.isFinite(n)&&y+n<=1.001)score+=Math.max(-8,Math.min(8,(y-n)*40));}
+ score=Math.max(-100,Math.min(100,score));const aligned=(trend>=0&&roc60>=0&&roc180>=0)||(trend<=0&&roc60<=0&&roc180<=0),strength=Math.abs(score),cls=!aligned||strength<30?"flat":score>0?"up":"down";
+ set(cls==="flat"?"MIXED / FLAT":(score>0?"▲ UP":"▼ DOWN")+" · "+Math.round(strength)+"/100",cls,"Composite 15m trend · EMA9/21 · RSI14 "+rsi.toFixed(1)+" · ROC 1m "+roc60.toFixed(4)+"% · ROC 3m "+roc180.toFixed(4)+"% · ROC 15m "+roc900.toFixed(4)+"% · acceleration "+accel.toFixed(4)+"% · price vs strike "+gap.toFixed(4)+"% · orderbook "+(trusted?"included":"untrusted")+" · score "+score.toFixed(1)+"/100");
 }
 function updateLiveChartFreshness() {
   const age = lastChartTimestamp ? Math.max(0, Date.now() - lastChartTimestamp) : Infinity;
