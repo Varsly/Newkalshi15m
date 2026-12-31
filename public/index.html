@@ -1768,9 +1768,9 @@ async function refreshTechnicalFusionPanel() {
     const payload = await response.json();
     const market = await marketResponse.json();
     const strike = Number(market && market.strike);
-    const ticker = String(market && market.marketTicker || forecast && forecast.ticker || "--");
     const engine = payload && payload.engine || {};
     const forecast = payload && payload.latest || null;
+    const ticker = String(market && market.marketTicker || forecast && forecast.ticker || "--");
     const tech = forecast && forecast.technical || null;
     const livePrice = Number(forecast && forecast.price);
     if (Number.isFinite(livePrice) && livePrice > 0) {
@@ -1840,6 +1840,7 @@ async function refreshTechnicalFusionPanel() {
       " · MACD hist " + n(indicators.macdHistogram) +
       " · ATR1m " + n(adaptive.atrPct) + "% · VWAP dev " + n(indicators.vwapDeviationPct) +
       "% · ROC 15s/30s/1m/3m " + [indicators.return15sPct, indicators.return30sPct, indicators.return1mPct, indicators.return3mPct].map(n).join(" / ") +
+      (forecast && forecast.expiryProjection ? " · expiry projection " + Number(forecast.expiryProjection.projectedDistancePct).toFixed(4) + "% from strike in " + Number(forecast.expiryProjection.secondsLeft).toFixed(0) + "s" : "") +
       " · research only; not connected to paper entries.";
   } catch (error) {
     const summary = $("indicatorFusionSummary"), details = $("indicatorFusionDetails");
