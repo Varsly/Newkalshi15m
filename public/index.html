@@ -1653,15 +1653,15 @@ async function refreshShadowStandalone(){
  try{
   const response=await fetch("/api/shadow-models?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(6000)});
   if(!response.ok)throw new Error("API HTTP "+response.status);
-  const data=await response.json(),engine=data.engine||{},f=data.latest||null;
+  const data=await response.json(),engine=data.engine||{},f=engine.latestForecast||data.latest||null;
   el.shadowLiveStatus.textContent="SHADOW "+String(engine.state||"UNKNOWN").toUpperCase();el.shadowLiveStatus.title=engine.reason||"";
-  if(!f||!Number.isFinite(Number(f.yesProbability))){
+  const directional=f&&f.forecastMode==="xrp_direction_only";const score=f?(directional?Number(f.directionProbability??f.yesProbability):Number(f.yesProbability)):NaN;if(!f||!Number.isFinite(score)){
    el.shadowModelDirection.textContent="WAITING —";el.shadowModelConfidence.textContent=engine.reason||"API latest forecast missing";
    el.shadowYesPercent.textContent=el.shadowNoPercent.textContent=el.shadowRingPercent.textContent="--%";
    const detail=document.getElementById("shadowModelForecast");if(detail)detail.textContent="API responded, but no valid latest forecast. Last forecast: "+(engine.lastForecastAt||"never");
    return;
   }
-  const p=Math.max(0,Math.min(100,Number(f.yesProbability))),q=100-p,directional=f.forecastMode==="xrp_direction_only";
+  const p=Math.max(0,Math.min(100,score)),q=100-p;
   const side=directional?(f.direction==="UP"?"UP":f.direction==="DOWN"?"DOWN":"NEUTRAL"):(f.direction==="YES"?"YES":f.direction==="NO"?"NO":"NEUTRAL");
   el.shadowModelDirection.textContent=side+(side==="YES"||side==="UP"?" ▲":side==="NO"||side==="DOWN"?" ▼":" —");
   el.shadowModelDirection.style.color=side==="YES"||side==="UP"?"#42d7aa":side==="NO"||side==="DOWN"?"#ff718c":"#ffc857";
