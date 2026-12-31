@@ -172,8 +172,8 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
 .top-trend-card{background:#0b1321;border:1px solid #26344b;border-radius:12px;padding:15px;margin-top:12px}.top-trend-row{display:flex;justify-content:space-between;align-items:center;gap:8px}.top-trend-signal{font-size:24px;font-weight:800;margin:8px 0}.top-trend-strength{font-size:12px;color:#899bb8}.trend-meter{height:6px;background:#26344b;border-radius:5px;overflow:hidden;margin:10px 0}.trend-meter div{height:100%;width:0;background:#ffc857;transition:width .3s}
 .quick-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px; }
 .quick-tile { background:#0b1321; border:1px solid #26344b; border-radius:11px; padding:14px; min-width:0; }
-.quick-tile .value { font-size:22px; }\      <div id="atlasEntryAgreement" class="subtitle" style="margin-top:5px">TIMEFRAME AGREEMENT · waiting for 15s / 60s confirmation</div>
-n#quickPrice{min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums;opacity:1;transition:none;contain:content}
+.quick-tile .value { font-size:22px; }
+#quickPrice{min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums;opacity:1;transition:none;contain:content}
 .quick-action { border:1px solid #35445d; background:#172438; color:#e8eefb; border-radius:10px; padding:12px 15px; width:100%; font-weight:bold; margin-top:14px; }
 
 
@@ -327,6 +327,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="label">ATLAS ENTRY / EXIT</div>
     <div id="atlasEntryAction" class="value yellow" style="font-size:22px;margin-top:7px">WAIT · COLLECTING LIVE DATA</div>
     <div id="atlasEntryReason" class="subtitle" style="margin-top:5px">Checking live data and setup confirmation.</div>
+    <div id="atlasEntryAgreement" class="subtitle" style="margin-top:5px">TIMEFRAME AGREEMENT · waiting for 15s / 60s confirmation</div>
     <div id="atlasExitRadar" class="subtitle" style="margin-top:6px">EXIT RADAR · no simulated position open</div>
     <div id="atlasContractCall" class="subtitle" style="margin-top:5px">CONTRACT · WAITING FOR QUOTES</div>
     <div id="atlasContractEdge" class="subtitle" style="margin-top:4px">Contract value comparison warming</div>
