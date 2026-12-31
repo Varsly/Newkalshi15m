@@ -35,6 +35,7 @@ test("detects a reversal only after short-term pressure breaks the recent micro 
   assert.equal(result.reversal.side, "DOWN");
   assert.ok(result.reversal.score >= 70);
   assert.equal(result.setup, "REVERSAL");
+  assert.equal(result.reversal.triggerReady, true);
 });
 
 test("reversal confirmation fails closed until real spot MFI is ready and aligned", () => {
@@ -66,4 +67,5 @@ test("pullback confirmation also requires fresh aligned spot MFI", () => {
   assert.equal(warming.pullback.side, "UP");
   assert.ok(warming.pullback.score < 70);
   assert.equal(ready.pullback.state, "TRIGGERED");
+  assert.equal(ready.pullback.triggerReady, true);
 });
