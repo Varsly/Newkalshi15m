@@ -58,3 +58,8 @@ test("reversal without a known 60s context stays on watch",()=>{
  assert.equal(r.setupDetail.confirmation,"EARLY WATCH");
  assert.equal(r.signalAgreement.confirmed,false);
 });
+
+test("CVD is not labelled contrary when there is no contract candidate",()=>{
+ const r=buildEntryExit(snap,market,null,1000,{windows:{"1m":{deltaContracts:15,trades:4}}});
+ assert.equal(r.flowContext.status,"NO CANDIDATE");
+});
