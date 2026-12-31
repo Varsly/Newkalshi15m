@@ -460,6 +460,22 @@ async function update() {
     const data = await response.json();
     latestFeedData = data;
 
+    // Paint the top XRP tile directly from the primary status poll, independent
+    // of the slower all-panels refresh. A valid positive value always wins.
+    const topXrpPrice = $("quickPrice");
+    const topXrpValue = Number(data && data.cfPrice);
+    if (topXrpPrice && Number.isFinite(topXrpValue) && topXrpValue > 0) {
+      const topXrpFormatted = money(topXrpValue, 6);
+      if (topXrpPrice.textContent !== topXrpFormatted) topXrpPrice.textContent = topXrpFormatted;
+      topXrpPrice.dataset.lastValidPrice = String(topXrpValue);
+      const topXrpTimestamp = Number(data.cfTimestamp);
+      if (Number.isFinite(topXrpTimestamp) && topXrpTimestamp > 0)
+        topXrpPrice.dataset.lastValidTimestamp = String(topXrpTimestamp);
+      try { localStorage.setItem("atlas_last_xrp_price_v1", JSON.stringify({
+        price: topXrpValue, timestamp: topXrpTimestamp || Date.now()
+      })); } catch (_) {}
+    }
+
     // REST polling is an independent chart-data fallback. The WebSocket may
     // remain open while a browser/proxy drops or stalls individual messages.
     // The chart deduplicates by source timestamp, so this is safe every poll.
