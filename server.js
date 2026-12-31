@@ -149,6 +149,7 @@ function saveShadowJournal() {
     fs.renameSync(temp, SHADOW_FILE);
   } catch (error) { console.error("Shadow model journal save failed:", error.message); }
 }
+const shadowHistory = [];
 const shadowEngineStatus = {
   state: "starting", lastAttemptAt: null, lastForecastAt: null,
   reason: "Waiting for active market, strike and valid XRP benchmark data.", latestForecast: null,
@@ -167,11 +168,10 @@ function evaluateShadowModels() {
   // Shadow maintains its own live sampling path instead of relying on the
   // paper-trader loop, which intentionally requires an official strike.
   // This allows direction research to warm up when contract metadata is absent.
-  const lastShadowPoint = paperHistory[paperHistory.length - 1];
+  const lastShadowPoint = shadowHistory[shadowHistory.length - 1];
   if (!lastShadowPoint || sampledAt > Number(lastShadowPoint.time)) {
-    paperHistory.push({ time: sampledAt, price });
-    while (paperHistory.length && sampledAt - Number(paperHistory[0].time) > 14400000) paperHistory.shift();
-    saveXrpHistory();
+    shadowHistory.push({ time: sampledAt, price });
+    while (shadowHistory.length && sampledAt - Number(shadowHistory[0].time) > 14400000) shadowHistory.shift();
   }
   const tickAgeMs = Date.now() - sampledAt;
   if (tickAgeMs < -30000 || tickAgeMs > 30000) {
@@ -187,10 +187,10 @@ function evaluateShadowModels() {
   }
   const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
   const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime)) ? (Date.parse(latest.marketCloseTime) - sampledAt) / 1000 : NaN;
-  const forecast = buildShadowForecast({ history: paperHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted });
+  const forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted });
   if (!forecast) {
     shadowEngineStatus.state = "warming";
-    shadowEngineStatus.reason = "Live price present; collecting at least 30 seconds of history for Shadow features.";
+    shadowEngineStatus.reason = "Live price present; Shadow history " + shadowHistory.length + " points; oldest " + (shadowHistory.length ? Math.round((sampledAt - Number(shadowHistory[0].time))/1000) + "s" : "none") + "; waiting for 30-second feature baseline.";
     shadowEngineStatus.latestForecast = null;
     return;
   }
@@ -220,7 +220,7 @@ function evaluateShadowModels() {
   saveShadowJournal();
   shadowEngineStatus.state = "active";
   shadowEngineStatus.lastForecastAt = new Date().toISOString();
-  shadowEngineStatus.reason = "Forecast refreshed from current XRP benchmark and market snapshot; research-only.";
+  shadowEngineStatus.reason = "Forecast refreshed from current XRP benchmark and market snapshot; research-only. History " + shadowHistory.length + " samples.";
 }
 function shadowModelStats() {
   return { engine: { ...shadowEngineStatus }, ...scoreShadowForecasts(shadowJournal.predictions), modelVersion: "shadow-ensemble-v1",
