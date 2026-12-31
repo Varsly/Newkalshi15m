@@ -180,13 +180,16 @@ let shadowLiveSmoother = { ticker: null, probability: null, sampledAt: null };
 function smoothShadowLiveForecast(forecast, ticker, sampledAt) {
   const raw = Number(forecast.yesProbability);
   if (!Number.isFinite(raw)) return forecast;
+  // Do not smooth across the strike-side boundary: stale EMA state can show YES
+  // after the new expiry projection has already moved to NO (or vice versa).
   const prior = shadowLiveSmoother.ticker === ticker ? Number(shadowLiveSmoother.probability) : NaN;
-  const alpha = !Number.isFinite(prior) ? 1 : Math.abs(raw - prior) >= 10 ? 0.65 : 0.35;
-  const smoothed = Number.isFinite(prior) ? prior + alpha * (raw - prior) : raw;
+  const sideChanged = Number.isFinite(prior) && (prior >= 50) !== (raw >= 50);
+  const alpha = !Number.isFinite(prior) || sideChanged ? 1 : 0.75;
+  const smoothed = Number.isFinite(prior) && !sideChanged ? prior + alpha * (raw - prior) : raw;
   shadowLiveSmoother = { ticker, probability: smoothed, sampledAt };
   return { ...forecast, rawYesProbability: raw, yesProbability: Number(smoothed.toFixed(2)),
-    liveSmoothing: { method: "adaptive_probability_ema", alpha, raw, smoothed: Number(smoothed.toFixed(2)),
-      note: "Display-only smoothing; raw bucket forecasts remain unchanged for scoring." } };
+    liveSmoothing: { method: sideChanged ? "side-change-reset" : "fast_display_ema", alpha, raw, smoothed: Number(smoothed.toFixed(2)),
+      note: "Display smoothing resets immediately when the projected expiry side changes." } };
 }
 function resolveShadowDirectionalOutcomes() {
   let changed = false;
