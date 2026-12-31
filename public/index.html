@@ -1976,11 +1976,11 @@ async function refreshAtlasEntryExit(){
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   const a=document.getElementById("atlasEntryAction");if(a){a.textContent=p.action||"WAIT";a.className="value "+(String(p.action).includes("BUY")?"green":String(p.action).includes("SELL")?"red":"yellow");}
   set("atlasEntryReason",p.reason||"No decision reason");
-  set("atlasEntryChecks",(p.checks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · "));
+  set("atlasEntryChecks","SPOT · "+(p.checks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · ")+" | SETUP · "+(p.setupDetail&&p.setupDetail.confirmation||"--")+" | REV "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.state:"")+" | PB "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.state:"")+" | TREND "+(p.setupDetail&&p.setupDetail.trend||"--")+" | CONTRACT · "+(p.contractChecks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · "));
   set("atlasExitRadar","EXIT RADAR · "+(p.exitRadar&&p.exitRadar.long||"long --")+" · "+(p.exitRadar&&p.exitRadar.short||"short --"));
   const c=document.getElementById("atlasContractCall");if(c){c.textContent=p.contractCall||"WAIT · CONTRACT EDGE UNKNOWN";c.className="value "+(String(p.contractCall).includes("WATCH")?"green":"yellow");}
   const b=p.bestContract;set("atlasContractEdge",b?"Best side "+b.side+" · model "+Number(b.modelPct).toFixed(1)+"% vs ask "+Number(b.ask).toFixed(1)+"% · raw gap "+Number(b.edgePts).toFixed(1)+" pts":"No comparable model probability and ask quote available");
-  set("atlasEntryScore","Pulse setup strength "+Number(p.setupScore||0).toFixed(0)+"/100 · "+(p.entryType||"no confirmed setup")+" · "+(p.status||"unknown"));
+  set("atlasEntryScore","Pulse setup strength "+Number(p.setupScore||0).toFixed(0)+"/100 · "+(p.entryType||"no setup")+" · "+(p.status||"unknown")+" · "+(p.disclaimer||"paper-only"));
  }catch(e){set("atlasEntryAction","ENTRY/EXIT API UNAVAILABLE");set("atlasEntryReason",String(e.message||e));}
  finally{atlasEntryExitBusy=false;}
 }
