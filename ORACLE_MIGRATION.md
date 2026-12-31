@@ -31,7 +31,6 @@ Clone the private repository using a GitHub deploy key with read-only access. Do
 
 ## Runtime secrets
 Create `/opt/newkalshi15m/.env` with mode 600. Populate these exact variable names from the existing secret manager / Render dashboard:
-- GROQ_API_KEY
 - KALSHI_API_KEY_ID
 - KALSHI_PRIVATE_KEY
 
@@ -49,10 +48,10 @@ Use Docker Compose with:
 Put Caddy or Nginx in front for HTTPS and WebSocket proxying. Proxy both normal HTTP requests and the `/live` WebSocket path. Keep the app's 10000 port private.
 
 ## Acceptance checks before cutover
-1. `/api/status`, paper stats, Groq status/stats, shadow-model and orderbook-health/recovery endpoints return valid JSON.
+1. `/api/status`, paper stats, Atlas local-engine status, shadow-model and orderbook-health/recovery endpoints return valid JSON.
 2. XRP price updates continuously for at least 30 minutes.
 3. Kalshi authenticated WebSocket connects; snapshots and deltas remain sequenced; no persistent crossed book is hidden.
-4. Groq can record a valid forecast without malformed JSON.
+4. Atlas local decision engine returns a fresh snapshot and correctly abstains when inputs or orderbook integrity are insufficient.
 5. A simulated paper entry can be recorded and settled correctly.
 6. Restart the container and verify journal/history survives.
 7. HTTPS dashboard and `/live` WebSocket work externally.
