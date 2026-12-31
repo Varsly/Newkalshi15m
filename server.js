@@ -41,8 +41,10 @@ app.use(express.static(path.join(__dirname, "public"), { setHeaders: (res, fileP
 }}));
 
 app.get("/", (req, res) => {
-  res.sendFile(path.join(__dirname, "public", "index.html"));
+  res.sendFile(path.join(__dirname, "public", "terminal.html"));
 });
+
+// Keep the previous dashboard available as a rollback/fallback at /index.html.
 
 const PORT = process.env.PORT || 8080;
 const KEY_ID = process.env.KALSHI_API_KEY_ID;
