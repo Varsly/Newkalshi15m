@@ -1311,19 +1311,28 @@ connectLiveChart();
 // Independent REST heartbeat for the chart: the legacy update() routine exits
 // early when its old detail-panel DOM is hidden/removed. Never let that gate
 // prevent chart data from being polled. WS remains primary; REST is a fallback.
+let chartRestPolls = 0;
+let chartRestErrors = 0;
 async function pollLiveChartSnapshot() {
+  const status = $("chartFeedStatus");
   try {
     const response = await fetch("/api/status?chartPoll=" + Date.now(), { cache: "no-store" });
-    if (!response.ok) throw new Error("Chart status HTTP " + response.status);
+    if (!response.ok) throw new Error("HTTP " + response.status);
     const data = await response.json();
-    if (data && Number(data.cfPrice) > 0 && Number(data.cfTimestamp) > 0) {
-      acceptLiveChartSnapshot(data);
+    chartRestPolls++;
+    const price = Number(data && data.cfPrice);
+    const timestamp = Number(data && data.cfTimestamp);
+    if (Number.isFinite(price) && price > 0 && Number.isFinite(timestamp) && timestamp > 0) {
+      acceptLiveChartSnapshot(data, "REST");
+    } else if (status && !lastChartTimestamp) {
+      status.textContent = "API OK · no valid XRP tick yet (poll " + chartRestPolls + ")";
+      status.style.color = "#ffc857";
     }
   } catch (error) {
-    const status = $("chartFeedStatus");
+    chartRestErrors++;
     if (status && (!lastChartTimestamp || Date.now() - lastChartTimestamp > 3000)) {
-      status.textContent = "REST chart fallback retrying";
-      status.style.color = "#ffc857";
+      status.textContent = "Chart API error " + chartRestErrors + " · " + String(error.message || error).slice(0, 50);
+      status.style.color = "#ff6c79";
     }
   }
 }
