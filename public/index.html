@@ -1174,6 +1174,7 @@ async function updateQuickPanel() {
   // Each endpoint fails independently: a Groq/stats timeout must not freeze
   // the live price, chart, bot status, or other panels for the whole refresh.
   const fallback = data => ({ ok: true, json: async () => data });
+  let dashboardPhase = "fetching APIs";
   try {
     const [statusR, statsR, botR, groqR, groqStatsR, shadowR, bookR, recoveryR, diagnosticsResponse] = await Promise.all([
       safeFetch("/api/status").catch(() => fallback(latestFeedData || {connected:false})),
@@ -1214,6 +1215,7 @@ async function updateQuickPanel() {
       header.textContent = !status.connected ? "Disconnected · reconnecting" : benchmarkFresh ? "Connected · XRP live" : status.cfTimestamp ? "Connected · XRP feed stale" : "Connected · waiting for XRP feed";
       headerDot.style.color = !status.connected ? "#ff5252" : benchmarkFresh ? "#36e0a1" : "#ffc857";
     }
+    dashboardPhase = "health diagnostics";
     if (diagnosticsR && diagnosticsR.ok) {
       const diagnostics = await diagnosticsR.json();
       const overall = $("diagnosticOverall");
@@ -1229,7 +1231,7 @@ async function updateQuickPanel() {
       $("diagnosticOverall").className = "value yellow";
       $("diagnosticSummary").textContent = "Health endpoint did not respond; do not treat this as a healthy signal.";
     }
-    const age = bot.lastXrpTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(bot.lastXrpTickAt)) / 1000)) : null;
+    dashboardPhase = "bot and stats panels";\n    const age = bot.lastXrpTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(bot.lastXrpTickAt)) / 1000)) : null;
     const fresh = age !== null && age <= 20;
     $("quickBot").textContent = bot.enabled && fresh ? (bot.entries > 0 ? "Running · traded" : "Running · watching") : bot.enabled ? "Feed stale" : "Disabled";
     $("quickBot").className = "value " + (bot.enabled && fresh ? "green" : "yellow");
@@ -1241,11 +1243,11 @@ async function updateQuickPanel() {
     const pnl = Number(stats.grossPnl || 0);
     $("quickPnl").textContent = (pnl >= 0 ? "+$" : "-$") + Math.abs(pnl).toFixed(2);
     $("quickPnl").className = "value " + (pnl >= 0 ? "green" : "red");
-    const bookLabel = !bookHealth ? (bot.bookTrusted ? "book trusted" : "book syncing") : bookHealth.status.replaceAll("_", " ") + (bookHealth.crossDurationMs ? " " + (bookHealth.crossDurationMs / 1000).toFixed(1) + "s" : "");
-    const recoveryLabel = recovery ? " · crosses " + recovery.stats.crossEvents + " · recovered " + recovery.stats.recoveredEvents + " · gaps " + recovery.stats.sequenceGaps : "";
+    dashboardPhase = "orderbook status";\n    const bookLabel = !bookHealth || typeof bookHealth.status !== "string" ? (bot.bookTrusted ? "book trusted" : "book syncing") : bookHealth.status.replaceAll("_", " ") + (bookHealth.crossDurationMs ? " " + (bookHealth.crossDurationMs / 1000).toFixed(1) + "s" : "");
+    const recoveryLabel = recovery && recovery.stats ? " · crosses " + (recovery.stats.crossEvents || 0) + " · recovered " + (recovery.stats.recoveredEvents || 0) + " · gaps " + (recovery.stats.sequenceGaps || 0) : "";
     $("quickFeed").textContent = (status.connected ? "Kalshi connected" : "Kalshi disconnected") + " · " + bookLabel + recoveryLabel;
     $("quickActivity").textContent = (bot.lastSignal || "Waiting for signal") + " · feed " + (age === null ? "unknown" : age + "s old") + " · ticker " + (bot.ticker || status.marketTicker || "not selected");
-    const gf = groq.latestForecast;
+    dashboardPhase = "Groq model panel";\n    const gf = groq.latestForecast;
     const groqStatusText = groq.status || (groq.configured ? "Configured · waiting for first decision" : "API key required");
     const groqDecisionRecorded = groqStatusText === "Decision recorded";
     $("groqState").textContent = !groq.configured ? "API KEY MISSING" : groqStatusText.toUpperCase();
@@ -1256,7 +1258,7 @@ async function updateQuickPanel() {
     $("groqScore").textContent = "Directional accuracy: " + (groqStats.accuracy == null ? "--" : Number(groqStats.accuracy).toFixed(1) + "%") +
       " · Settled: " + groqStats.resolved + " · Pending: " + groqStats.pending +
       " · Calls today: " + groqStats.callsToday + "/" + groqStats.dailyCallCap;
-    const sm = shadow.latest;
+    dashboardPhase = "shadow model lab";\n    const sm = shadow.latest || null;
     const shadowSide = sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL";
     const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
       ? (shadowSide === "NO" ? 100 - Number(sm.yesProbability) : Number(sm.yesProbability))
@@ -1300,7 +1302,7 @@ async function updateQuickPanel() {
       (groq.lastError ? " · Error: " + groq.lastError : "") +
       (groq.retryAfter ? " · Retry after " + new Date(groq.retryAfter).toLocaleTimeString() : "");
   } catch (error) {
-    const msg = "Dashboard API timeout/error: " + (error && error.message ? error.message : "request failed") + " · retrying";
+    const msg = "Dashboard stopped at " + dashboardPhase + ": " + (error && error.message ? error.message : "request failed") + " · retrying";
     ["quickBot","diagnosticOverall","groqState","shadowModelDirection"].forEach(id => { const el=$(id); if(el) el.textContent="API retrying"; });
     $("quickActivity").textContent = msg;
     $("diagnosticSummary").textContent = msg;
