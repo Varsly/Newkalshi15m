@@ -446,7 +446,7 @@ function pulseScalpStats() {
   }
   const indicatorAccuracy = (horizon, field) => {
     const rows = pulseScalpJournal.predictions.filter(row => row.outcomes && row.outcomes[horizon] &&
-      ["UP", "DOWN"].includes(row.outcomes[horizon].actual) && Number.isFinite(Number(row[field])));
+      ["UP", "DOWN"].includes(row.outcomes[horizon].actual) && row[field] !== null && row[field] !== undefined && Number.isFinite(Number(row[field])));
     const correct = rows.filter(row => (Number(row[field]) >= 50 ? "UP" : "DOWN") === row.outcomes[horizon].actual).length;
     return { samples: rows.length, correct, accuracyPct: rows.length ? Number((correct / rows.length * 100).toFixed(1)) : null,
       rule: "Above 50 = UP; below 50 = DOWN; flat outcomes excluded." };
