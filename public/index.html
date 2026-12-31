@@ -350,6 +350,8 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div id="pulseScalpTrend" class="subtitle" style="margin-top:8px">Trend -- · RSI -- · sample age --</div>
       <div id="pulseModelAlignment" class="subtitle" style="margin-top:5px">Pulse vs Shadow · waiting</div>
       <div id="pulseScalpHistory" class="subtitle" style="margin-top:5px">Historical scalp scorecard · warming</div>
+      <div id="pulseReplaySummary" class="subtitle" style="margin-top:5px">REPLAY LAB · waiting for resolved samples</div>
+      <div id="pulseReplaySetups" class="subtitle" style="margin-top:5px">Setup counts · collecting</div>
       <div class="subtitle" style="margin-top:5px">Setup strength is a heuristic score, not a win probability. Historical results are paper research only; journal files may reset when the hosting instance is replaced.</div>
     </div>
   </div>
@@ -1901,6 +1903,15 @@ async function refreshTechnicalFusionPanel() {
       const fmtScore = key => { const x = scorecard[key] || {}; return x.decisive ? x.correct + "/" + x.decisive + " (" + x.accuracyPct + "%)" : "collecting outcomes"; };
       scalpSet("pulseScalpHistory", "Historical accuracy · 15s " + fmtScore("15s") + " · 60s " + fmtScore("60s") +
         " · " + Number(scalpPayload && scalpPayload.journal && scalpPayload.journal.total || 0) + " snapshots");
+      const replay = scalpPayload && scalpPayload.replay && scalpPayload.replay.horizons || {};
+      const r15 = replay["15s"] || {}, r60 = replay["60s"] || {};
+      const replayFmt = r => r.decisive ? r.accuracyPct + "% (" + r.correct + "/" + r.decisive + ") · avg fav/adverse " + Number(r.avgFavorablePct || 0).toFixed(4) + "/" + Number(r.avgAdversePct || 0).toFixed(4) + "%" : "waiting for resolved replay";
+      scalpSet("pulseReplaySummary", "REPLAY LAB · 15s " + replayFmt(r15) + " · 60s " + replayFmt(r60));
+      const setupCounts = scalpPayload && scalpPayload.replay && scalpPayload.replay.setups || {};
+      scalpSet("pulseReplaySetups", "Logged setups · reversal " + Number(setupCounts.REVERSAL && setupCounts.REVERSAL.count || 0) +
+        " · pullback " + Number(setupCounts.PULLBACK && setupCounts.PULLBACK.count || 0) +
+        " · watches " + Number(setupCounts["REVERSAL WATCH"] && setupCounts["REVERSAL WATCH"].count || 0) + "/" + Number(setupCounts["PULLBACK WATCH"] && setupCounts["PULLBACK WATCH"].count || 0) +
+        " · WAIT " + Number(setupCounts.WAIT && setupCounts.WAIT.count || 0));
     } else {
       scalpSet("pulseScalpSetup", "WAIT · SCALP FEED UNAVAILABLE");
       scalpSet("pulseScalpReason", "The scalp-analysis endpoint is unavailable; no setup is being inferred.");
