@@ -259,6 +259,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
   <div>
     <h1>XRP / KALSHI</h1>
     <div class="subtitle">15 MINUTE LIVE MARKET DASHBOARD</div>
+    <div id="topXrpHeaderPrice" style="margin-top:6px;font-size:20px;font-weight:900;letter-spacing:.2px;color:#36e0a1;font-variant-numeric:tabular-nums;min-height:24px">$ XRP · WAITING FOR LIVE TICK</div>
   </div>
   <div class="status">
     <span class="dot" id="dot">●</span>
@@ -405,13 +406,23 @@ window.addEventListener("unhandledrejection", function (event) {
       // the price here too, using the validated index diagnostic as a fallback.
       // This keeps the tile working even if optional panel refresh logic fails.
       const heartbeatPriceTile = document.getElementById("quickPrice");
+      const headerPriceTile = document.getElementById("topXrpHeaderPrice");
       const heartbeatPrice = Number(data.cfPrice) > 0 ? Number(data.cfPrice) : lastTickPrice;
-      if (heartbeatPriceTile && Number.isFinite(heartbeatPrice) && heartbeatPrice > 0) {
+      if (Number.isFinite(heartbeatPrice) && heartbeatPrice > 0) {
         const displayPrice = "$" + heartbeatPrice.toFixed(6);
-        heartbeatPriceTile.textContent = displayPrice;
-        heartbeatPriceTile.dataset.lastValidPrice = String(heartbeatPrice);
-        heartbeatPriceTile.title = "Live XRP benchmark · independent heartbeat poll";
+        if (heartbeatPriceTile) {
+          heartbeatPriceTile.textContent = displayPrice;
+          heartbeatPriceTile.dataset.lastValidPrice = String(heartbeatPrice);
+          heartbeatPriceTile.title = "Live XRP benchmark · independent heartbeat poll";
+        }
+        if (headerPriceTile) {
+          headerPriceTile.textContent = "XRP LIVE · " + displayPrice;
+          headerPriceTile.dataset.lastValidPrice = String(heartbeatPrice);
+          headerPriceTile.title = "CF Benchmarks XRP index · live server heartbeat";
+        }
         try { localStorage.setItem("atlas_last_xrp_price_v1", JSON.stringify({price:heartbeatPrice,timestamp:lastTickAt || Date.now()})); } catch (_) {}
+      } else if (headerPriceTile && headerPriceTile.dataset.lastValidPrice) {
+        headerPriceTile.textContent = "XRP LAST · $" + Number(headerPriceTile.dataset.lastValidPrice).toFixed(6);
       }
       if (label) {
         if (!data.connected) label.textContent = "Kalshi disconnected · reconnecting";
