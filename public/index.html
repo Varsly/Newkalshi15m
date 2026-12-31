@@ -401,6 +401,18 @@ window.addEventListener("unhandledrejection", function (event) {
       const lastTickPrice = Number(diag.lastValidIndexPrice || 0);
       const lastTickAt = diag.lastValidIndexAt ? Date.parse(diag.lastValidIndexAt) : 0;
       const diagAge = lastTickAt ? Date.now() - lastTickAt : Infinity;
+      // The heartbeat is independent of the compact dashboard panel poll. Paint
+      // the price here too, using the validated index diagnostic as a fallback.
+      // This keeps the tile working even if optional panel refresh logic fails.
+      const heartbeatPriceTile = document.getElementById("quickPrice");
+      const heartbeatPrice = Number(data.cfPrice) > 0 ? Number(data.cfPrice) : lastTickPrice;
+      if (heartbeatPriceTile && Number.isFinite(heartbeatPrice) && heartbeatPrice > 0) {
+        const displayPrice = "$" + heartbeatPrice.toFixed(6);
+        heartbeatPriceTile.textContent = displayPrice;
+        heartbeatPriceTile.dataset.lastValidPrice = String(heartbeatPrice);
+        heartbeatPriceTile.title = "Live XRP benchmark · independent heartbeat poll";
+        try { localStorage.setItem("atlas_last_xrp_price_v1", JSON.stringify({price:heartbeatPrice,timestamp:lastTickAt || Date.now()})); } catch (_) {}
+      }
       if (label) {
         if (!data.connected) label.textContent = "Kalshi disconnected · reconnecting";
         else if (fresh) label.textContent = "Connected · XRP benchmark live";
