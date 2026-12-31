@@ -1219,8 +1219,8 @@ async function updateQuickPanel() {
       const overall = $("diagnosticOverall");
       overall.textContent = diagnostics.overall.toUpperCase() + (diagnostics.entriesAllowed ? " · PAPER ENTRIES ENABLED" : " · ENTRY GATES CLOSED");
       overall.className = "value " + (diagnostics.overall === "healthy" ? "green" : diagnostics.overall === "blocked" ? "red" : "yellow");
-      $("diagnosticSummary").textContent = "Read-only checks · " + diagnostics.checks.filter(x => x.status === "ok").length + "/" + diagnostics.checks.length + " healthy · " + (diagnostics.paperOnly ? "paper-only mode confirmed" : "mode unknown");
-      $("diagnosticChecks").innerHTML = diagnostics.checks.map(x => {
+      $("diagnosticSummary").textContent = "Read-only checks · " + (Array.isArray(diagnostics.checks) ? diagnostics.checks.filter(x => x.status === "ok").length : 0) + "/" + (Array.isArray(diagnostics.checks) ? diagnostics.checks.length : 0) + " healthy · " + (diagnostics.paperOnly ? "paper-only mode confirmed" : "mode unknown");
+      $("diagnosticChecks").innerHTML = (Array.isArray(diagnostics.checks) ? diagnostics.checks : []).map(x => {
         const color = x.status === "ok" ? "#36e0a1" : x.status === "blocked" ? "#ff6c79" : x.status === "off" ? "#8192aa" : "#ffc857";
         return '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid #1e3045;font-size:11px"><span>' + x.label + '</span><span style="color:' + color + ';text-align:right">' + x.status.toUpperCase() + ' · ' + x.detail + '</span></div>';
       }).join("");
@@ -1253,7 +1253,7 @@ async function updateQuickPanel() {
     $("groqForecast").textContent = gf
       ? gf.direction + " · YES " + Number(gf.yesProbability).toFixed(1) + "% · confidence " + gf.confidence + "% · " + (gf.result ? "settled " + gf.result.toUpperCase() : "awaiting settlement") + " · " + (gf.rationale || "No rationale") + " · " + (gf.tradeStatus || "No trade status")
       : (groq.lastError ? "Last error: " + groq.lastError : "Waiting for a valid live XRP snapshot, trusted orderbook and GROQ_API_KEY.");
-    $("groqScore").textContent = "Directional accuracy: " + (groqStats.accuracy == null ? "--" : groqStats.accuracy.toFixed(1) + "%") +
+    $("groqScore").textContent = "Directional accuracy: " + (groqStats.accuracy == null ? "--" : Number(groqStats.accuracy).toFixed(1) + "%") +
       " · Settled: " + groqStats.resolved + " · Pending: " + groqStats.pending +
       " · Calls today: " + groqStats.callsToday + "/" + groqStats.dailyCallCap;
     const sm = shadow.latest;
