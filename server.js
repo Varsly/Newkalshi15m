@@ -9,6 +9,7 @@ const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament } = require("./lib/model-lab-intelligence");
+const { championChallenger } = require("./lib/champion-challenger");
 
 const app = express();
 
@@ -169,8 +170,13 @@ function evaluateShadowModels() {
     orderBookImbalance: forecast.features.orderBookImbalance,
     yesBid: latest.yesBid, yesAsk: latest.yesAsk, secondsLeft, bookTrusted
   });
+  const regimeSnapshot = classifyRegime(paperHistory, sampledAt);
   shadowJournal.predictions.push({ ticker, bucket, sampledAt: new Date(sampledAt).toISOString(),
-    price: Number(latest.cfPrice), strike: Number(latest.strike), result: null, ...forecast });
+    price: Number(latest.cfPrice), strike: Number(latest.strike), result: null,
+    regime: regimeSnapshot.regime,
+    challengerScoreYes: forecast.challenger && Number.isFinite(Number(forecast.challenger.scoreYes))
+      ? Number(forecast.challenger.scoreYes) : null,
+    ...forecast });
   saveShadowJournal();
 }
 function shadowModelStats() {
@@ -1530,9 +1536,10 @@ app.get("/api/model-lab-intelligence", (req, res) => {
   const now = Number(latest.cfTimestamp) || Date.now();
   const regime = classifyRegime(paperHistory, now);
   const tournament = modelTournament(shadowJournal.predictions);
-  res.json({ regime, tournament, currentPrice: latest.cfPrice, strike: latest.strike,
+  const comparison = championChallenger(shadowJournal.predictions);
+  res.json({ regime, tournament, comparison, currentPrice: latest.cfPrice, strike: latest.strike,
     sampleCount: paperHistory.length, resolvedForecasts: shadowJournal.predictions.filter(p => p.result === "yes" || p.result === "no").length,
-    paperOnly: true, autoPromotion: false, updatedAt: new Date().toISOString() });
+    paperOnly: true, autoPromotion: false, autoWeighting: false, updatedAt: new Date().toISOString() });
 });
 
 // Prediction snapshots are logged by the browser, then scored against Kalshi settlement.
