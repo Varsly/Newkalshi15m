@@ -1279,6 +1279,31 @@ async function updateQuickPanel() {
       safeJson("/api/orderbook-recovery", null),
       safeJson("/api/diagnostics", null)
     ]);
+    // Update the XRP tile immediately from the dedicated compact-panel poll,
+    // before any optional diagnostic/model DOM updates can throw and abort refresh.
+    const primaryPriceTile = $("quickPrice");
+    const primaryPrice = Number(status && status.cfPrice);
+    if (primaryPriceTile && Number.isFinite(primaryPrice) && primaryPrice > 0) {
+      const primaryPriceText = money(primaryPrice, 6);
+      if (primaryPriceTile.textContent !== primaryPriceText) primaryPriceTile.textContent = primaryPriceText;
+      primaryPriceTile.dataset.lastValidPrice = String(primaryPrice);
+      const primaryTimestamp = Number(status && status.cfTimestamp);
+      if (Number.isFinite(primaryTimestamp) && primaryTimestamp > 0)
+        primaryPriceTile.dataset.lastValidTimestamp = String(primaryTimestamp);
+      primaryPriceTile.title = "Latest XRP benchmark from /api/status";
+      try { localStorage.setItem("atlas_last_xrp_price_v1", JSON.stringify({
+        price: primaryPrice, timestamp: primaryTimestamp || Date.now()
+      })); } catch (_) {}
+    } else if (primaryPriceTile && !primaryPriceTile.dataset.lastValidPrice) {
+      try {
+        const cachedPrice = JSON.parse(localStorage.getItem("atlas_last_xrp_price_v1") || "{}");
+        if (Number(cachedPrice.price) > 0) {
+          primaryPriceTile.dataset.lastValidPrice = String(cachedPrice.price);
+          primaryPriceTile.textContent = money(Number(cachedPrice.price), 6);
+          primaryPriceTile.title = "Showing cached XRP benchmark while feed reconnects";
+        }
+      } catch (_) {}
+    }
     const apiErrors = [status,stats,bot,atlas,shadow,intelligence,bookHealth,recovery,diagnostics]
       .filter(x => x && x._apiError).map(x => x._apiError);
     if (apiErrors.length) $("quickActivity").textContent = "Some panels using safe fallback · " + apiErrors.join(" | ");
