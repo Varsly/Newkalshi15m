@@ -392,7 +392,9 @@ function savePredictionJournal() {
   } catch (error) { console.error("Prediction journal save failed:", error.message); }
 }
 function predictionStats() {
-  const resolved = predictionJournal.predictions.filter(p => p.result === "yes" || p.result === "no");
+  // Keep legacy browser-side experimental snapshots out of the Shadow v2 scorecard.
+  const scoredRows = predictionJournal.predictions.filter(p => p.forecastMode === "strike_expiry_projection");
+  const resolved = scoredRows.filter(p => p.result === "yes" || p.result === "no");
   const decisive = resolved.filter(p => p.side === "yes" || p.side === "no");
   const correct = decisive.filter(p => p.side === p.result).length;
   const brier = resolved.length ? resolved.reduce((sum, p) => {
@@ -422,8 +424,9 @@ function predictionStats() {
   })) : tiers.map(t => ({ ...t, eligible: false, suggestedConfidence: null }));
   const models = [...new Set(predictionJournal.predictions.map(p => p.model || "unknown"))];
   return {
-    total: predictionJournal.predictions.length, resolved: resolved.length,
-    pending: predictionJournal.predictions.filter(p => !p.result).length,
+    total: scoredRows.length, resolved: resolved.length,
+    pending: scoredRows.filter(p => !p.result).length,
+    legacyExcluded: predictionJournal.predictions.length - scoredRows.length,
     decisiveResolved: decisive.length, correct,
     directionalAccuracy: decisive.length ? correct / decisive.length * 100 : null,
     brierScore: brier, confidenceTiers: tiers, adaptiveCalibration: adaptive,
@@ -783,6 +786,7 @@ async function settlePaperTrades() {
         for (const prediction of predictionJournal.predictions) {
           if (prediction.ticker === ticker && !prediction.result) {
             prediction.result = result;
+            prediction.resultSource = "kalshi_official_finalized";
             prediction.resolvedAt = new Date().toISOString();
           }
         }
