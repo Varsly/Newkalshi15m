@@ -1879,7 +1879,7 @@ app.get("/api/atlas-entry-exit", (req, res) => {
     Number(latest.yesBid) < Number(latest.yesAsk) && Number(latest.noBid) < Number(latest.noAsk);
   const market = { tickAgeMs, secondsToClose, bookTrusted, quotesValid, ticker: latest.marketTicker,
     yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk };
-  res.json(buildEntryExit(stats.snapshot, market, shadowEngineStatus.latestForecast, now));
+  res.json(buildEntryExit(stats.snapshot, market, shadowEngineStatus.latestForecast, now, cvdEngine.snapshot(now)));
 });
 
 app.get("/api/cvd", (req, res) => {
