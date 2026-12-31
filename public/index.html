@@ -1231,7 +1231,8 @@ async function updateQuickPanel() {
       $("diagnosticOverall").className = "value yellow";
       $("diagnosticSummary").textContent = "Health endpoint did not respond; do not treat this as a healthy signal.";
     }
-    dashboardPhase = "bot and stats panels";\n    const age = bot.lastXrpTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(bot.lastXrpTickAt)) / 1000)) : null;
+    dashboardPhase = "bot and stats panels";
+    const age = bot.lastXrpTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(bot.lastXrpTickAt)) / 1000)) : null;
     const fresh = age !== null && age <= 20;
     $("quickBot").textContent = bot.enabled && fresh ? (bot.entries > 0 ? "Running · traded" : "Running · watching") : bot.enabled ? "Feed stale" : "Disabled";
     $("quickBot").className = "value " + (bot.enabled && fresh ? "green" : "yellow");
@@ -1243,11 +1244,13 @@ async function updateQuickPanel() {
     const pnl = Number(stats.grossPnl || 0);
     $("quickPnl").textContent = (pnl >= 0 ? "+$" : "-$") + Math.abs(pnl).toFixed(2);
     $("quickPnl").className = "value " + (pnl >= 0 ? "green" : "red");
-    dashboardPhase = "orderbook status";\n    const bookLabel = !bookHealth || typeof bookHealth.status !== "string" ? (bot.bookTrusted ? "book trusted" : "book syncing") : bookHealth.status.replaceAll("_", " ") + (bookHealth.crossDurationMs ? " " + (bookHealth.crossDurationMs / 1000).toFixed(1) + "s" : "");
+    dashboardPhase = "orderbook status";
+    const bookLabel = !bookHealth || typeof bookHealth.status !== "string" ? (bot.bookTrusted ? "book trusted" : "book syncing") : bookHealth.status.replaceAll("_", " ") + (bookHealth.crossDurationMs ? " " + (bookHealth.crossDurationMs / 1000).toFixed(1) + "s" : "");
     const recoveryLabel = recovery && recovery.stats ? " · crosses " + (recovery.stats.crossEvents || 0) + " · recovered " + (recovery.stats.recoveredEvents || 0) + " · gaps " + (recovery.stats.sequenceGaps || 0) : "";
     $("quickFeed").textContent = (status.connected ? "Kalshi connected" : "Kalshi disconnected") + " · " + bookLabel + recoveryLabel;
     $("quickActivity").textContent = (bot.lastSignal || "Waiting for signal") + " · feed " + (age === null ? "unknown" : age + "s old") + " · ticker " + (bot.ticker || status.marketTicker || "not selected");
-    dashboardPhase = "Groq model panel";\n    const gf = groq.latestForecast;
+    dashboardPhase = "Groq model panel";
+    const gf = groq.latestForecast;
     const groqStatusText = groq.status || (groq.configured ? "Configured · waiting for first decision" : "API key required");
     const groqDecisionRecorded = groqStatusText === "Decision recorded";
     $("groqState").textContent = !groq.configured ? "API KEY MISSING" : groqStatusText.toUpperCase();
@@ -1258,7 +1261,8 @@ async function updateQuickPanel() {
     $("groqScore").textContent = "Directional accuracy: " + (groqStats.accuracy == null ? "--" : Number(groqStats.accuracy).toFixed(1) + "%") +
       " · Settled: " + groqStats.resolved + " · Pending: " + groqStats.pending +
       " · Calls today: " + groqStats.callsToday + "/" + groqStats.dailyCallCap;
-    dashboardPhase = "shadow model lab";\n    const sm = shadow.latest || null;
+    dashboardPhase = "shadow model lab";
+    const sm = shadow.latest || null;
     const shadowSide = sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL";
     const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
       ? (shadowSide === "NO" ? 100 - Number(sm.yesProbability) : Number(sm.yesProbability))
