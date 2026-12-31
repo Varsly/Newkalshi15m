@@ -309,6 +309,11 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div><div class="label">PULSESCOPE · XRP TECHNICAL RADAR</div><div class="subtitle" style="margin-top:3px">Live benchmark · rolling 6-minute view · research only</div></div>
       <div id="pulseScopePrice" class="value green" style="font-size:18px">XRP $--</div>
     </div>
+    <div id="pulseScopeContract" class="subtitle" style="margin-top:8px">CONTRACT -- · STRIKE --</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px">
+      <div id="pulseScopeCall" class="value yellow">WAITING FOR STRIKE</div>
+      <div id="pulseScopeRelation" class="subtitle">Waiting for verified Kalshi strike</div>
+    </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px">
       <div id="indicatorFusionSummary" class="value yellow">Warming technical samples…</div>
       <div id="pulseScopeStrength" class="subtitle" style="white-space:nowrap">Strength --</div>
@@ -1696,7 +1701,7 @@ refreshShadowStandalone();setInterval(refreshShadowStandalone,2500);
 /* Independent technical-fusion heartbeat: this panel must not depend on the
    large dashboard refresh succeeding. It reads the same research-only API. */
 const pulseScopeSamples = [];
-function drawPulseScopeChart(direction) {
+function drawPulseScopeChart(direction, strike) {
   const canvas = $("pulseScopeChart");
   if (!canvas) return;
   const rect = canvas.getBoundingClientRect();
@@ -1716,11 +1721,19 @@ function drawPulseScopeChart(direction) {
     return;
   }
   const values = pulseScopeSamples.map(p => p.price);
-  let min = Math.min(...values), max = Math.max(...values);
+  const validStrike = Number.isFinite(Number(strike)) && Number(strike) > 0 ? Number(strike) : null;
+  let min = Math.min(...values, ...(validStrike === null ? [] : [validStrike])), max = Math.max(...values, ...(validStrike === null ? [] : [validStrike]));
   const pad = Math.max((max-min)*.18, Math.abs(max)*.000035);
   min -= pad; max += pad;
   const xAt = i => left + (right-left)*i/(values.length-1);
   const yAt = v => bottom - (v-min)/(max-min)*(bottom-top);
+  if (validStrike !== null) {
+    const strikeY = yAt(validStrike);
+    ctx.save(); ctx.setLineDash([5,4]); ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(left,strikeY); ctx.lineTo(right,strikeY); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#fbbf24"; ctx.font = "10px system-ui"; ctx.textAlign = "right";
+    ctx.fillText("STRIKE " + validStrike.toFixed(5), right-2, Math.max(top+10, strikeY-4)); ctx.textAlign = "left"; ctx.restore();
+  }
   ctx.beginPath();
   values.forEach((v,i) => { const x=xAt(i), y=yAt(v); if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y); });
   const stroke = direction === "UP" ? "#34d399" : direction === "DOWN" ? "#fb7185" : "#fbbf24";
@@ -1738,11 +1751,16 @@ async function refreshTechnicalFusionPanel() {
   if (technicalFusionPollBusy) return;
   technicalFusionPollBusy = true;
   try {
-    const response = await fetch("/api/shadow-models?technical_ts=" + Date.now(), {
-      cache: "no-store", signal: AbortSignal.timeout(6000)
-    });
+    const [response, marketResponse] = await Promise.all([
+      fetch("/api/shadow-models?technical_ts=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(6000) }),
+      fetch("/api/status?pulse_ts=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(6000) })
+    ]);
     if (!response.ok) throw new Error("Shadow API HTTP " + response.status);
+    if (!marketResponse.ok) throw new Error("Market status API HTTP " + marketResponse.status);
     const payload = await response.json();
+    const market = await marketResponse.json();
+    const strike = Number(market && market.strike);
+    const ticker = String(market && market.marketTicker || forecast && forecast.ticker || "--");
     const engine = payload && payload.engine || {};
     const forecast = payload && payload.latest || null;
     const tech = forecast && forecast.technical || null;
@@ -1756,6 +1774,10 @@ async function refreshTechnicalFusionPanel() {
       if (priceEl) priceEl.textContent = "XRP $" + livePrice.toFixed(5);
       const rangeEl = $("pulseScopeRange");
       if (rangeEl) rangeEl.textContent = pulseScopeSamples.length + " live points";
+      const contractEl = $("pulseScopeContract");
+      if (contractEl) contractEl.textContent = "CONTRACT " + ticker + " · STRIKE " + (Number.isFinite(strike) && strike > 0 ? strike.toFixed(5) : "UNAVAILABLE");
+      const relationEl = $("pulseScopeRelation");
+      if (relationEl) relationEl.textContent = Number.isFinite(strike) && strike > 0 ? (livePrice >= strike ? "SPOT ABOVE STRIKE" : "SPOT BELOW STRIKE") + " · " + ((livePrice / strike - 1) * 100).toFixed(3) + "% from strike" : "Waiting for verified Kalshi strike";
     }
     const summary = $("indicatorFusionSummary");
     const details = $("indicatorFusionDetails");
@@ -1770,7 +1792,7 @@ async function refreshTechnicalFusionPanel() {
       summary.className = "value yellow";
       details.textContent = String(engine.reason || payload.note || "No technical forecast in /api/shadow-models") +
         sampleText + (payload._apiError ? " · " + payload._apiError : "");
-      drawPulseScopeChart("NEUTRAL");
+      drawPulseScopeChart("NEUTRAL", strike);
       return;
     }
     const indicators = tech.indicators || {}, adaptive = tech.adaptive || {};
@@ -1782,7 +1804,15 @@ async function refreshTechnicalFusionPanel() {
     summary.className = "value " + (tech.direction === "UP" ? "green" : tech.direction === "DOWN" ? "red" : "yellow");
     const strengthEl = $("pulseScopeStrength");
     if (strengthEl) strengthEl.textContent = "Strength " + Number(tech.strength || 0).toFixed(0) + "/100";
-    drawPulseScopeChart(tech.direction);
+    const yesProbability = Number(forecast && forecast.yesProbability);
+    const contractDirection = Number.isFinite(yesProbability) ? (yesProbability >= 55 ? "YES" : yesProbability <= 45 ? "NO" : "NEUTRAL") : "NEUTRAL";
+    const contractEl = $("pulseScopeContract");
+    if (contractEl) contractEl.textContent = "CONTRACT " + ticker + " · STRIKE " + (Number.isFinite(strike) && strike > 0 ? strike.toFixed(5) : "UNAVAILABLE");
+    const relationEl = $("pulseScopeRelation");
+    if (relationEl) relationEl.textContent = Number.isFinite(strike) && strike > 0 ? (livePrice >= strike ? "SPOT ABOVE STRIKE" : "SPOT BELOW STRIKE") + " · " + ((livePrice / strike - 1) * 100).toFixed(3) + "% from strike" : "No verified strike · YES/NO disabled";
+    const callEl = $("pulseScopeCall");
+    if (callEl) { callEl.textContent = Number.isFinite(strike) && strike > 0 ? contractDirection + (Number.isFinite(yesProbability) ? " · YES " + yesProbability.toFixed(1) + "%" : "") : "WAITING FOR STRIKE"; callEl.className = "value " + (contractDirection === "YES" ? "green" : contractDirection === "NO" ? "red" : "yellow"); }
+    drawPulseScopeChart(tech.direction, strike);
     details.textContent = "History " + Number(tech.historySeconds || 0).toFixed(0) + "s / " +
       Number(tech.sampledSeconds || 0) + " 1s samples · EMA9/21 " +
       (indicators.ema9 != null && indicators.ema21 != null ? (indicators.ema9 > indicators.ema21 ? "bullish" : "bearish") : "warming") +
