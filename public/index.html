@@ -356,9 +356,19 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
       failures = 0;
       const age = data.cfTimestamp ? Date.now() - Number(data.cfTimestamp) : Infinity;
       const fresh = age >= -30000 && age <= 15000;
-      if (label) label.textContent = !data.connected ? "Kalshi disconnected · reconnecting" :
-        fresh ? "Connected · XRP live" :
-        data.cfTimestamp ? "Kalshi connected · XRP feed stale" : "Kalshi connected · waiting for XRP feed";
+      const diag = data.indexDiagnostics || {};
+      const tickCount = Number(diag.validIndexTickCount || 0);
+      const lastTickPrice = Number(diag.lastValidIndexPrice || 0);
+      const lastTickAt = diag.lastValidIndexAt ? Date.parse(diag.lastValidIndexAt) : 0;
+      const diagAge = lastTickAt ? Date.now() - lastTickAt : Infinity;
+      if (label) {
+        if (!data.connected) label.textContent = "Kalshi disconnected · reconnecting";
+        else if (fresh) label.textContent = "Connected · XRP live $" + Number(data.cfPrice).toFixed(5);
+        else if (tickCount > 0 && diagAge >= -30000 && diagAge <= 15000)
+          label.textContent = "API tick seen · " + tickCount + " ticks · $" + lastTickPrice.toFixed(5) + " · snapshot not fresh";
+        else if (data.cfTimestamp) label.textContent = "Kalshi connected · XRP feed stale";
+        else label.textContent = "Kalshi connected · waiting XRP tick (count " + tickCount + ")";
+      }
       if (dot) dot.style.color = !data.connected ? "#ff5252" : fresh ? "#36e0a1" : "#ffc857";
     } catch (error) {
       failures++;
