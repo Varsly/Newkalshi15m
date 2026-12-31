@@ -42,7 +42,7 @@ function rsi(values, period = 14) {
 }
 function analyse(rows) {
   const closes = rows.map(x => x.close).filter(Number.isFinite);
-  if (closes.length < 22) return { status: "warming", note: "Need at least 22 one-minute closes before technical scoring.", samples: closes.length };
+  if (closes.length < 22) return { status: "warming", note: "Need at least 22 fresh Kalshi reference-index samples before technical scoring.", samples: closes.length };
   const last = closes[closes.length-1], e9 = ema(closes.slice(-80),9), e21 = ema(closes.slice(-120),21), r = rsi(closes,14);
   const prev = closes[closes.length-2], roc1 = (last/prev-1)*100;
   const roc5 = closes.length > 5 ? (last/closes[closes.length-6]-1)*100 : null;
@@ -53,7 +53,7 @@ function analyse(rows) {
   const pullbackShort = (trend === "DOWN" ? 35 : 0) + (last > e9 && last < e21 ? 25 : 0) + (r >= 42 && r <= 60 ? 20 : 0) + (roc1 < 0 ? 10 : 0);
   const best = Math.max(reversalLong,reversalShort,pullbackLong,pullbackShort);
   const side = best < 55 ? "WAIT" : best === reversalLong ? "WATCH LONG REVERSAL" : best === reversalShort ? "WATCH SHORT REVERSAL" : best === pullbackLong ? "WATCH LONG PULLBACK" : "WATCH SHORT PULLBACK";
-  return { status:"ready", trend, ema9:e9, ema21:e21, rsi14:r, roc1mPct:roc1, roc5mPct:roc5,
+  return { status:"ready", trend, ema9:e9, ema21:e21, rsi14:r, rocSamplePct:roc1, roc5SamplePct:roc5,
     reversal:{long:reversalLong,short:reversalShort}, pullback:{long:pullbackLong,short:pullbackShort},
     setupScore:best, action:side, disclaimer:"Heuristic setup scores, not calibrated probabilities or proven trade expectancy. Paper research only." };
 }
