@@ -306,6 +306,18 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
     <div class="ai-metrics"><div><small>SETTLED</small><b id="shadowResolvedMetric">0</b></div><div><small>BRIER SCORE</small><b id="shadowBrierMetric">--</b></div><div><small>DIRECTIONAL ACC.</small><b id="shadowAccuracyMetric">--</b></div></div>
     <div id="shadowModelScore" class="ai-score-line">Logged: 0 · Settled: 0 · Brier: -- · Accuracy: --</div>
     <div id="shadowModelWarning" class="ai-disclaimer">Research only · untrained and uncalibrated · does not control paper entries.</div>
+    <div class="ai-model-detail" style="margin-top:12px;border:1px solid #31435d;border-radius:10px;padding:12px">
+      <span class="ai-detail-label">ATLAS ADAPTIVE INTELLIGENCE · PHASE 1</span>
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px">
+        <div><small style="color:#8493ad">MARKET REGIME</small><div id="atlasRegime" style="font-weight:700;color:#ffc857">WARMING</div></div>
+        <div><small style="color:#8493ad">REGIME CONFIDENCE</small><div id="atlasRegimeConfidence">--</div></div>
+        <div><small style="color:#8493ad">LAB SETTLED SAMPLES</small><div id="atlasLabSamples">0</div></div>
+      </div>
+      <div id="atlasRegimeReason" class="ai-disclaimer" style="margin-top:8px">Building valid price history…</div>
+      <div class="label" style="margin-top:12px">MODEL TOURNAMENT · COMPONENTS</div>
+      <div id="atlasTournament" class="ai-disclaimer" style="margin-top:7px">Waiting for officially settled forecast samples. Models are ranked only after 30 outcomes; no automatic promotion.</div>
+      <div class="ai-disclaimer" style="margin-top:8px">Research metrics only · component probabilities are not yet calibrated · market-implied is a benchmark, not independent alpha · paper-only.</div>
+    </div>
   </section>
   <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
   <div class="subtitle" style="margin-top:8px">Paper trading only · no real-money orders are sent.</div>
@@ -1237,17 +1249,18 @@ async function updateQuickPanel() {
   };
   let dashboardPhase = "fetching APIs";
   try {
-    const [status, stats, bot, atlas, shadow, bookHealth, recovery, diagnostics] = await Promise.all([
+    const [status, stats, bot, atlas, shadow, intelligence, bookHealth, recovery, diagnostics] = await Promise.all([
       safeJson("/api/status", latestFeedData || {connected:false}),
       safeJson("/api/paper-stats", {total:0,pending:0,winRate:null,grossPnl:0,daily:[],feeNote:"Stats API unavailable"}),
       safeJson("/api/paper-status", {enabled:false,historyPoints:0,bookTrusted:false,entries:0,lastSignal:"Paper status API unavailable"}),
       safeJson("/api/atlas-status", {status:"Local Atlas engine API unavailable",direction:"NEUTRAL",forecastCount:0,resolvedForecasts:0}),
       safeJson("/api/shadow-models", {total:0,resolved:0,brierScore:null,accuracy:null,note:"Shadow model API unavailable"}),
+      safeJson("/api/model-lab-intelligence", {regime:{regime:"WARMING",confidence:0,reason:"Lab API unavailable"},tournament:{models:{},ranked:[]},resolvedForecasts:0}),
       safeJson("/api/orderbook-health", null),
       safeJson("/api/orderbook-recovery", null),
       safeJson("/api/diagnostics", null)
     ]);
-    const apiErrors = [status,stats,bot,atlas,shadow,bookHealth,recovery,diagnostics]
+    const apiErrors = [status,stats,bot,atlas,shadow,intelligence,bookHealth,recovery,diagnostics]
       .filter(x => x && x._apiError).map(x => x._apiError);
     if (apiErrors.length) $("quickActivity").textContent = "Some panels using safe fallback · " + apiErrors.join(" | ");
 
@@ -1310,6 +1323,15 @@ async function updateQuickPanel() {
     $("atlasScore").textContent = "Directional accuracy: " + (atlas.directionalAccuracy == null ? "--" : Number(atlas.directionalAccuracy).toFixed(1) + "%") +
       " · Resolved: " + (atlas.resolvedForecasts || 0) + " · Forecasts: " + (atlas.forecastCount || 0);
     dashboardPhase = "shadow model lab";
+    const regime = intelligence.regime || {};
+    $("atlasRegime").textContent = regime.regime || "WARMING";
+    $("atlasRegimeConfidence").textContent = Number.isFinite(Number(regime.confidence)) ? Number(regime.confidence).toFixed(0) + "%" : "--";
+    $("atlasLabSamples").textContent = intelligence.resolvedForecasts || 0;
+    $("atlasRegimeReason").textContent = (regime.reason || "Collecting regime inputs") + " · 30s move " + (regime.trend30sPct == null ? "--" : Number(regime.trend30sPct).toFixed(4) + "%") + " · 90s move " + (regime.trend90sPct == null ? "--" : Number(regime.trend90sPct).toFixed(4) + "%") + " · tick vol " + (regime.volatility30sPct == null ? "--" : Number(regime.volatility30sPct).toFixed(5) + "%");
+    const tournament = intelligence.tournament || {};
+    const ranked = tournament.ranked || [];
+    const modelRows = Object.entries(tournament.models || {}).map(([name,m]) => name + ": " + (m.samples || 0) + " samples · " + (m.accuracy == null ? "--" : m.accuracy + "% acc") + " · " + (m.brier == null ? "--" : "Brier " + m.brier) + " · " + m.status);
+    $("atlasTournament").textContent = (ranked.length ? "Current qualifying leader: " + ranked[0].name + " (score " + ranked[0].rankScore + "). " : "No qualifying leader yet; minimum 30 settled samples per model. ") + modelRows.join(" | ");
     const sm = shadow.latest || null;
     const shadowSide = sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL";
     const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
