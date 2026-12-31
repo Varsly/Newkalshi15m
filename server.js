@@ -173,6 +173,20 @@ const shadowEngineStatus = {
   reason: "Waiting for active market, strike and valid XRP benchmark data.", latestForecast: null,
   intervalMs: 5000, paperOnly: true, researchOnly: true
 };
+// Smooth the live display score lightly to suppress tick-to-tick flicker without
+// contaminating the 30s research journal. Faster alpha on large moves limits lag.
+let shadowLiveSmoother = { ticker: null, probability: null, sampledAt: null };
+function smoothShadowLiveForecast(forecast, ticker, sampledAt) {
+  const raw = Number(forecast.yesProbability);
+  if (!Number.isFinite(raw)) return forecast;
+  const prior = shadowLiveSmoother.ticker === ticker ? Number(shadowLiveSmoother.probability) : NaN;
+  const alpha = !Number.isFinite(prior) ? 1 : Math.abs(raw - prior) >= 10 ? 0.65 : 0.35;
+  const smoothed = Number.isFinite(prior) ? prior + alpha * (raw - prior) : raw;
+  shadowLiveSmoother = { ticker, probability: smoothed, sampledAt };
+  return { ...forecast, rawYesProbability: raw, yesProbability: Number(smoothed.toFixed(2)),
+    liveSmoothing: { method: "adaptive_probability_ema", alpha, raw, smoothed: Number(smoothed.toFixed(2)),
+      note: "Display-only smoothing; raw bucket forecasts remain unchanged for scoring." } };
+}
 function evaluateShadowModels() {
   shadowEngineStatus.lastAttemptAt = new Date().toISOString();
   const ticker = latest.marketTicker;
@@ -239,6 +253,8 @@ function evaluateShadowModels() {
     }
     return;
   }
+  const rawForecast = forecast;
+  forecast = smoothShadowLiveForecast(forecast, ticker, sampledAt);
   if (directionalOnly) {
     forecast.forecastMode = "xrp_direction_only";
     forecast.direction = forecast.yesProbability >= 55 ? "UP" : forecast.yesProbability <= 45 ? "DOWN" : "NEUTRAL";
@@ -262,7 +278,7 @@ function evaluateShadowModels() {
     shadowJournal.predictions.push({ ticker, bucket, sampledAt: new Date(sampledAt).toISOString(),
       price: Number(latest.cfPrice), strike: Number(latest.strike), result: null,
       regime: regimeSnapshot.regime,
-      ...forecast,
+      ...rawForecast,
       challengerScoreYes: forecast.challenger && forecast.challenger.scoreYes !== null && forecast.challenger.scoreYes !== undefined && Number.isFinite(Number(forecast.challenger.scoreYes)) ? Number(forecast.challenger.scoreYes) : null,
       technicalScoreYes: forecast.technical && Number.isFinite(Number(forecast.technical.score)) ? Math.max(5,Math.min(95,50+Number(forecast.technical.score)*20)) : null });
     saveShadowJournal();
