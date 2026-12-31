@@ -726,17 +726,17 @@ function updateTrendIndicator() {
     meter.style.width = Math.max(0,Math.min(100,score)) + "%";
     meter.style.background = color === "green" ? "#36e0a1" : color === "red" ? "#ff6c79" : "#ffc857";
   };
-  // Use the same real benchmark-timestamped samples that drive the visible tick chart.
-  // This avoids false "warming up" caused by client-second buckets drifting from
-  // exchange timestamps and prevents hidden analytics history from gating this card.
-  const ticks = liveChartPoints.filter(p => Number.isFinite(p.time) && Number.isFinite(p.price) && p.price > 0 && now - p.time <= 60000);
+  // Use the dashboard's regular one-second sampled history for the 1-minute window.
+  // Exchange tick timestamps can be sparse or repeat across REST polls; that must
+  // not trap the trend card in an endless sample-collection state.
+  const ticks = history.filter(p => Number.isFinite(p.time) && Number.isFinite(p.price) && p.price > 0 && now - p.time <= 65000);
   const latest = ticks[ticks.length - 1];
   if (!feed || !latest || now - latest.time > 8000) {
     show("FEED STALE · NO SIGNAL", "Trend strength: unavailable", "Waiting for fresh XRP benchmark ticks; no direction is inferred from stale data.", "yellow");
     return;
   }
   if (ticks.length < 5 || latest.time - ticks[0].time < 5000) {
-    show("LIVE · BUILDING TICK SAMPLE", "Samples: " + ticks.length, "Live ticks are arriving. Building a short rolling sample before classifying direction.", "yellow");
+    show("LIVE · BUILDING TICK SAMPLE", "Samples: " + ticks.length, "Fresh one-second benchmark samples are accumulating.", "yellow");
     return;
   }
   const closes = ticks.map(p => p.price);
@@ -1222,7 +1222,7 @@ async function updateQuickPanel() {
       .filter(x => x && x._apiError).map(x => x._apiError);
     if (apiErrors.length) $("quickActivity").textContent = "Some panels using safe fallback · " + apiErrors.join(" | ");
 
-    if (failedApis.length) $("quickActivity").textContent = "Partial API outage · " + failedApis.join(", ") + " · remaining panels continue updating.";
+    // apiErrors is the normalized list of endpoint failures; never reference an undeclared failedApis variable.
     // API responses are parsed JSON objects now; remove stale Response-wrapper references.
     const diagnosticsR = diagnostics;
     // The compact dashboard owns the header heartbeat; legacy detailed polling is disabled here.
