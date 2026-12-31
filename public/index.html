@@ -315,7 +315,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
   <section class="quick-tile ai-lab" style="margin-top:14px">
     <div class="ai-lab-head"><div><div class="label">AI MODEL LAB</div><div class="ai-lab-title">Shadow ensemble <span class="ai-live-dot"></span><span class="ai-live-label" id="shadowLiveStatus">SHADOW STARTING</span></div></div><div class="ai-tag">RESEARCH</div></div>
     <div class="ai-main-row"><div><div class="ai-direction-label">MODEL DIRECTION</div><div id="shadowModelDirection" class="ai-direction">WAITING <span>—</span></div><div id="shadowModelConfidence" class="ai-confidence">Awaiting model snapshot</div></div><div class="ai-ring" id="shadowModelRing"><div><strong id="shadowRingPercent">--</strong><small>YES SCORE</small></div></div></div>
-    <div class="ai-prob-row"><div class="ai-prob yes"><div><b>YES</b><small>ABOVE STRIKE</small></div><strong id="shadowYesPercent">--%</strong></div><div class="ai-prob no"><div><b>NO</b><small>BELOW STRIKE</small></div><strong id="shadowNoPercent">--%</strong></div></div>
+    <div class="ai-prob-row"><div class="ai-prob yes"><div><b>YES</b><small>YES CONTRACT WINS</small></div><strong id="shadowYesPercent">--%</strong></div><div class="ai-prob no"><div><b>NO</b><small>NO CONTRACT WINS</small></div><strong id="shadowNoPercent">--%</strong></div></div>
     <div class="ai-chart-panel"><div class="ai-chart-head"><span>PROBABILITY MOMENTUM</span><span id="shadowChartRange">Live · rolling model score</span></div><canvas id="shadowProbabilityChart" height="130" aria-label="AI model YES probability history"></canvas><div class="ai-chart-legend"><span><i class="ai-legend-line"></i>YES probability</span><span><i class="ai-legend-dash"></i>50% neutral</span></div></div>
     <div class="ai-model-detail"><span class="ai-detail-label">MODEL READOUT</span><div id="shadowModelForecast">Momentum · RSI(9) · fast price action · MACD · mean reversion · order flow · market-implied benchmark</div></div>
     <div class="ai-metrics"><div><small>SETTLED</small><b id="shadowResolvedMetric">0</b></div><div><small>BRIER SCORE</small><b id="shadowBrierMetric">--</b></div><div><small>DIRECTIONAL ACC.</small><b id="shadowAccuracyMetric">--</b></div></div>
@@ -1141,7 +1141,7 @@ const projectedSigma = sigma * Math.sqrt(Math.max(horizon, 1));
 
   const projectedClose = price * Math.exp(drift);
   const projectedGapPct = (projectedClose / strike - 1) * 100;
-  const biasLabel = yes >= 60 ? "YES / ABOVE STRIKE favored" : no >= 60 ? "NO / BELOW STRIKE favored" : "NEUTRAL · no clear edge";
+  const biasLabel = yes >= 60 ? "YES contract outcome favored (settles above strike)" : no >= 60 ? "NO contract outcome favored (settles below strike)" : "NEUTRAL · no clear YES/NO edge";
   $("closeBias").textContent = "Estimated close bias: " + biasLabel + " (" + Math.max(yes, no) + "% model score)";
   $("closeBias").style.color = yes >= 60 ? "#36e0a1" : no >= 60 ? "#ff6c79" : "#f2c94c";
   $("closeEstimate").textContent = "Model midpoint close: $" + projectedClose.toFixed(6) + " · " + (projectedGapPct >= 0 ? "+" : "") + projectedGapPct.toFixed(4) + "% vs strike";
@@ -1490,21 +1490,19 @@ async function updateQuickPanel() {
     if (shadowLiveStatus) shadowLiveStatus.textContent = "SHADOW " + String(shadowEngine.state || "WAITING").toUpperCase();
     if (shadowLiveStatus) shadowLiveStatus.title = shadowEngine.reason || "Shadow engine status unavailable";
     const directionalMode = !!(sm && sm.forecastMode === "xrp_direction_only");
-    const shadowSide = directionalMode ? (sm.direction === "UP" ? "YES" : sm.direction === "DOWN" ? "NO" : "NEUTRAL") : (sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL");
-    const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
-      ? (shadowSide === "NO" ? 100 - Number(sm.yesProbability) : Number(sm.yesProbability))
-      : null;
+    const shadowSide = directionalMode ? (sm.direction === "UP" ? "UP" : sm.direction === "DOWN" ? "DOWN" : "NEUTRAL") : (sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL");
+    const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability)) ? Math.max(Number(sm.yesProbability),100-Number(sm.yesProbability)) : null;
     const yesPct = sm && Number.isFinite(Number(sm.yesProbability)) ? Number(sm.yesProbability) : null;
     const noPct = yesPct === null ? null : 100 - yesPct;
     $("shadowYesPercent").textContent = yesPct === null ? "--%" : yesPct.toFixed(1) + "%";
     if (yesPct !== null) { shadowProbabilityHistory.push(yesPct); if (shadowProbabilityHistory.length > 60) shadowProbabilityHistory.shift(); }
     $("shadowRingPercent").textContent = yesPct === null ? "--" : Math.round(yesPct) + "%";
     $("shadowModelRing").style.background = "conic-gradient(#35d6a2 " + (yesPct || 0) + "%, #23364b 0)";
-    $("shadowModelDirection").innerHTML = shadowSide + ' <span>' + (shadowSide === "YES" ? "▲" : shadowSide === "NO" ? "▼" : "—") + '</span>';
-    $("shadowModelDirection").style.color = shadowSide === "YES" ? "#42d7aa" : shadowSide === "NO" ? "#ff718c" : "#ffc857";
+    $("shadowModelDirection").innerHTML = shadowSide + ' <span>' + (shadowSide === "YES" || shadowSide === "UP" ? "▲" : shadowSide === "NO" || shadowSide === "DOWN" ? "▼" : "—") + '</span>';
+    $("shadowModelDirection").style.color = shadowSide === "YES" || shadowSide === "UP" ? "#42d7aa" : shadowSide === "NO" || shadowSide === "DOWN" ? "#ff718c" : "#ffc857";
     $("shadowModelConfidence").textContent = shadowPercent === null ? "Awaiting signal confidence" : "Model lean · " + Math.max(shadowPercent, 100-shadowPercent).toFixed(1) + "% side score";
     if (directionalMode) {
-      $("shadowModelConfidence").textContent = "XRP direction-only proxy · no official strike";
+      $("shadowModelConfidence").textContent = "XRP price direction · not a Kalshi YES/NO contract probability";
       $("shadowModelForecast").textContent = "Price momentum · RSI · fast price action · MACD · no contract strike";
       $("shadowModelWarning").textContent = sm.warning || "XRP direction research only · not a YES/NO contract forecast · paper trader unaffected.";
       $("shadowModelRing").querySelector("small").textContent = "UP SCORE";
@@ -1513,11 +1511,11 @@ async function updateQuickPanel() {
       $("shadowNoPercent").parentElement.querySelector("b").textContent = "DOWN";
       $("shadowNoPercent").parentElement.querySelector("small").textContent = "XRP DIRECTION";
     } else {
-      $("shadowModelRing").querySelector("small").textContent = "YES SCORE";
+      $("shadowModelRing").querySelector("small").textContent = "YES PROB.";
       $("shadowYesPercent").parentElement.querySelector("b").textContent = "YES";
-      $("shadowYesPercent").parentElement.querySelector("small").textContent = "ABOVE STRIKE";
+      $("shadowYesPercent").parentElement.querySelector("small").textContent = "CONTRACT WINS";
       $("shadowNoPercent").parentElement.querySelector("b").textContent = "NO";
-      $("shadowNoPercent").parentElement.querySelector("small").textContent = "BELOW STRIKE";
+      $("shadowNoPercent").parentElement.querySelector("small").textContent = "CONTRACT WINS";
       $("shadowModelWarning").textContent = "Research only · untrained and uncalibrated · does not control paper entries.";
     }
     $("shadowResolvedMetric").textContent = shadow.resolved ?? 0;
