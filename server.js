@@ -164,6 +164,15 @@ function evaluateShadowModels() {
   const modelStrike = directionalOnly ? price : strike;
   const sampledAt = Number(latest.cfTimestamp);
   if (!Number.isFinite(sampledAt)) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "No timestamped benchmark tick received yet."; return; }
+  // Shadow maintains its own live sampling path instead of relying on the
+  // paper-trader loop, which intentionally requires an official strike.
+  // This allows direction research to warm up when contract metadata is absent.
+  const lastShadowPoint = paperHistory[paperHistory.length - 1];
+  if (!lastShadowPoint || sampledAt > Number(lastShadowPoint.time)) {
+    paperHistory.push({ time: sampledAt, price });
+    while (paperHistory.length && sampledAt - Number(paperHistory[0].time) > 14400000) paperHistory.shift();
+    saveXrpHistory();
+  }
   const tickAgeMs = Date.now() - sampledAt;
   if (tickAgeMs < -30000 || tickAgeMs > 30000) {
     shadowEngineStatus.state = "waiting";
