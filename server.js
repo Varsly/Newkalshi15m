@@ -14,6 +14,7 @@ const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
 const { buildPulseEdgeLab, buildSignalQuality, simulateMarkout } = require("./lib/pulse-edge-lab");
 const { buildEntryExit } = require("./lib/atlas-entry-exit");
+const { evaluateValue } = require("./lib/atlas-value");
 const { buildAtlasHealth } = require("./lib/atlas-health");
 const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
@@ -1885,7 +1886,10 @@ app.get("/api/atlas-entry-exit", (req, res) => {
     Number(latest.yesBid) < Number(latest.yesAsk) && Number(latest.noBid) < Number(latest.noAsk);
   const market = { tickAgeMs, secondsToClose, bookTrusted, quotesValid, ticker: latest.marketTicker,
     yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk };
-  res.json(buildEntryExit(stats.snapshot, market, shadowEngineStatus.latestForecast, now, cvdEngine.snapshot(now)));
+  const forecast = shadowEngineStatus.latestForecast;
+  const flow = cvdEngine.snapshot(now);
+  const valueDecision = evaluateValue({ forecast, market, calibration: predictionStats(), flow, snapshot: stats.snapshot, now });
+  res.json({ ...buildEntryExit(stats.snapshot, market, forecast, now, flow), valueDecision });
 });
 
 app.get("/api/cvd", (req, res) => {
