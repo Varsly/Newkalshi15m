@@ -229,6 +229,7 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
 .ai-prob.yes{background:#0c2526;border-color:#1c5d50}.ai-prob.no{background:#281723;border-color:#633348}
 .ai-prob b{display:block;font-size:12px;letter-spacing:1px}.ai-prob.yes b,.ai-prob.yes strong{color:#42d7aa}.ai-prob.no b,.ai-prob.no strong{color:#ff718c}
 .ai-prob small{display:block;font-size:8px;color:#8fa4bd;margin-top:4px}.ai-prob strong{font-size:23px;font-weight:900}
+.pulse-contract-split{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}.pulse-contract-side{background:#0a1420;border:1px solid #26344b;border-radius:10px;padding:11px 12px;opacity:.68;transition:border-color .2s,opacity .2s,background .2s}.pulse-contract-side b{display:block;font-size:10px;letter-spacing:1px}.pulse-contract-side strong{display:block;font-size:25px;font-weight:900;margin-top:5px;font-variant-numeric:tabular-nums}.pulse-contract-side small{display:block;color:#8192aa;font-size:9px;margin-top:3px}.pulse-contract-side.yes b,.pulse-contract-side.yes strong{color:#42d7aa}.pulse-contract-side.no b,.pulse-contract-side.no strong{color:#ff718c}.pulse-contract-side.dominant{opacity:1;background:#11202d;border-width:2px}.pulse-contract-side.yes.dominant{border-color:#2aa982;box-shadow:0 0 16px rgba(42,169,130,.12)}.pulse-contract-side.no.dominant{border-color:#d65372;box-shadow:0 0 16px rgba(214,83,114,.12)}.pulse-contract-side.neutral{opacity:.9;border-color:#a17b32}.pulse-contract-side.neutral strong{color:#ffc857}
 .ai-chart-panel{margin-top:14px;background:#07101a;border:1px solid #1e3044;border-radius:11px;padding:13px}
 .ai-chart-head{font-size:9px}.ai-chart-head span:last-child{font-size:9px;color:#647b97;letter-spacing:0;font-weight:500;text-align:right}
 #shadowProbabilityChart{width:100%;height:130px;display:block;margin-top:10px}
@@ -313,6 +314,13 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px">
       <div id="pulseScopeCall" class="value yellow">WAITING FOR STRIKE</div>
       <div id="pulseScopeRelation" class="subtitle">Waiting for verified Kalshi strike</div>
+    </div>
+    <div class="pulse-contract-split" aria-label="Shadow YES and NO model score comparison">
+      <div id="pulseYesTile" class="pulse-contract-side yes"><b>YES SIDE</b><strong id="pulseYesPercent">--%</strong><small id="pulseYesStatus">Awaiting active strike</small></div>
+      <div id="pulseNoTile" class="pulse-contract-side no"><b>NO SIDE</b><strong id="pulseNoPercent">--%</strong><small id="pulseNoStatus">Awaiting active strike</small></div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px">
+      <div id="indicatorFusionSummary" class="value yellow">Warming technical samples…</div>
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px">
       <div id="indicatorFusionSummary" class="value yellow">Warming technical samples…</div>
@@ -1812,6 +1820,18 @@ async function refreshTechnicalFusionPanel() {
     if (relationEl) relationEl.textContent = Number.isFinite(strike) && strike > 0 ? (livePrice >= strike ? "SPOT ABOVE STRIKE" : "SPOT BELOW STRIKE") + " · " + ((livePrice / strike - 1) * 100).toFixed(3) + "% from strike" : "No verified strike · YES/NO disabled";
     const callEl = $("pulseScopeCall");
     if (callEl) { callEl.textContent = Number.isFinite(strike) && strike > 0 ? (contractDirection === "NEUTRAL" ? "NEUTRAL" : contractDirection) + (Number.isFinite(yesProbability) ? " · " + yesProbability.toFixed(1) + "% score" : "") : "WAITING FOR STRIKE"; callEl.className = "value " + (contractDirection === "YES" ? "green" : contractDirection === "NO" ? "red" : "yellow"); }
+    const hasContractScore = Number.isFinite(strike) && strike > 0 && Number.isFinite(yesProbability);
+    const yesScore = hasContractScore ? Math.max(0, Math.min(100, yesProbability)) : null;
+    const noScore = hasContractScore ? 100 - yesScore : null;
+    const yesTile = $("pulseYesTile"), noTile = $("pulseNoTile");
+    const yesPct = $("pulseYesPercent"), noPct = $("pulseNoPercent");
+    const yesStatus = $("pulseYesStatus"), noStatus = $("pulseNoStatus");
+    if (yesPct) yesPct.textContent = yesScore === null ? "--%" : yesScore.toFixed(1) + "%";
+    if (noPct) noPct.textContent = noScore === null ? "--%" : noScore.toFixed(1) + "%";
+    if (yesTile) yesTile.className = "pulse-contract-side yes" + (hasContractScore && yesScore > noScore ? " dominant" : hasContractScore && Math.abs(yesScore-noScore) < 0.0001 ? " neutral" : "");
+    if (noTile) noTile.className = "pulse-contract-side no" + (hasContractScore && noScore > yesScore ? " dominant" : hasContractScore && Math.abs(yesScore-noScore) < 0.0001 ? " neutral" : "");
+    if (yesStatus) yesStatus.textContent = !hasContractScore ? "Waiting for verified strike" : yesScore > noScore ? "DOMINANT MODEL LEAN" : Math.abs(yesScore-noScore) < 0.0001 ? "TIED SCORE" : "Secondary side";
+    if (noStatus) noStatus.textContent = !hasContractScore ? "Waiting for verified strike" : noScore > yesScore ? "DOMINANT MODEL LEAN" : Math.abs(yesScore-noScore) < 0.0001 ? "TIED SCORE" : "Secondary side";
     drawPulseScopeChart(tech.direction, strike);
     details.textContent = "History " + Number(tech.historySeconds || 0).toFixed(0) + "s / " +
       Number(tech.sampledSeconds || 0) + " 1s samples · EMA9/21 " +
