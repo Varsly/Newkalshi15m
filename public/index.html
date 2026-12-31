@@ -250,6 +250,20 @@ header>div:first-child{flex:0 0 auto;min-width:0}
 header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;display:flex;align-items:center;overflow-wrap:anywhere}
 #connection{display:block;line-height:1.35;min-height:16px}
 @media(max-width:560px){header{align-items:flex-start;flex-wrap:wrap}header>.status{flex:1 1 100%;max-width:none}}
+
+.advanced-details{margin-top:12px;border:1px solid #263950;border-radius:12px;background:#0a121e;overflow:hidden}
+.advanced-details>summary{cursor:pointer;list-style:none;padding:13px 15px;color:#9db1cb;font-size:12px;font-weight:800;letter-spacing:.35px}
+.advanced-details>summary::-webkit-details-marker{display:none}
+.advanced-details>summary:after{content:"＋";float:right;color:#7f96b2}
+.advanced-details[open]>summary:after{content:"−"}
+.advanced-details>.quick-tile{margin:0!important;border:0;border-top:1px solid #1e3045;border-radius:0;box-shadow:none}
+.cvd-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.cvd-grid>div{background:#08111d;border:1px solid #1e3045;border-radius:9px;padding:10px;min-width:0}
+.cvd-grid small,.cvd-grid em{display:block;color:#8192aa;font-size:9px;font-style:normal}
+.cvd-grid strong{display:block;font-size:19px;margin:6px 0;font-variant-numeric:tabular-nums}
+.cvd-grid em{font-size:10px;overflow-wrap:anywhere}
+@media(max-width:420px){.cvd-grid{gap:5px}.cvd-grid>div{padding:8px}.cvd-grid strong{font-size:16px}}
+
 </style>
 </head>
 
@@ -298,6 +312,25 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="quick-tile"><div class="label">Kalshi / orderbook</div><div class="value yellow" id="quickFeed">Checking…</div></div>
   </div>
   <div class="subtitle" id="quickActivity" style="margin-top:12px">Waiting for live bot activity…</div>
+  <div class="quick-tile" id="cvdPanel" style="margin-top:12px;padding:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="label">CVD · KALSHI XRP CONTRACT FLOW</div><div id="cvdStatus" class="subtitle">Waiting for prints</div></div>
+    <div class="cvd-grid">
+      <div><small>15 SEC</small><strong id="cvd15">--</strong><em id="cvd15Detail">No trades</em></div>
+      <div><small>1 MIN</small><strong id="cvd60">--</strong><em id="cvd60Detail">No trades</em></div>
+      <div><small>5 MIN</small><strong id="cvd300">--</strong><em id="cvd300Detail">No trades</em></div>
+    </div>
+    <div id="cvdDivergence" class="subtitle" style="margin-top:9px">Price/flow divergence · waiting for executed trades</div>
+    <div class="subtitle" style="margin-top:5px">Measured YES-contract taker volume · not exchange-wide XRP spot CVD.</div>
+  </div>
+  <div class="quick-tile" id="entrySummary" style="margin-top:10px;padding:14px">
+    <div class="label">ATLAS ENTRY / EXIT</div>
+    <div id="atlasEntryAction" class="value yellow" style="font-size:22px;margin-top:7px">WAIT · COLLECTING LIVE DATA</div>
+    <div id="atlasEntryReason" class="subtitle" style="margin-top:5px">Checking live data and setup confirmation.</div>
+    <div id="atlasExitRadar" class="subtitle" style="margin-top:6px">EXIT RADAR · no simulated position open</div>
+    <div id="atlasContractCall" class="subtitle" style="margin-top:5px">CONTRACT · WAITING FOR QUOTES</div>
+    <div id="atlasContractEdge" class="subtitle" style="margin-top:4px">Contract value comparison warming</div>
+    <div id="atlasEntryScore" class="subtitle" style="margin-top:5px">Setup strength --/100</div>
+  </div>
   <div class="quick-tile" style="margin-top:14px">
     <div class="label">Atlas · local autonomous decision engine</div>
     <div class="value yellow" id="atlasState">Starting local engine…</div>
@@ -331,6 +364,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     </div>
     <div id="indicatorFusionDetails" class="subtitle" style="margin-top:9px">EMA 9/21 · RSI 9/14 · MACD · ATR · VWAP proxy · short-term returns · price-action patterns.</div>
     <div class="subtitle" style="margin-top:6px">PulseScope is an experimental indicator view, not a calibrated probability or trade instruction.</div>
+    <details class="advanced-details"><summary>Scalp signals, replay &amp; setup research</summary>
     <div class="quick-tile" id="pulseScalpPanel" style="margin-top:12px;padding:12px">
       <div class="label">PULSE SCALP RADAR · REVERSALS &amp; PULLBACKS</div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px">
@@ -360,18 +394,11 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div id="pulseQualityChecks" class="subtitle" style="margin-top:4px">Orderbook trust, quote validity, fresh tick, confirmed setup and expiry buffer.</div>
       <div id="pulseMarkoutSummary" class="subtitle" style="margin-top:8px">Paper scalp markout · waiting for resolved price paths</div>
       <div id="pulseMarkoutCosts" class="subtitle" style="margin-top:4px">Simulation assumes stop/target and estimated round-trip costs; XRP markout only, not Kalshi fills.</div>
-      <div class="subtitle" style="margin-top:12px;font-weight:900;color:#d8e8ff">ATLAS ENTRY &amp; EXIT ENGINE · SEPARATE DECISION LAYER</div>
-      <div id="atlasEntryAction" class="value yellow" style="font-size:23px;margin-top:8px">WAIT · COLLECTING LIVE DATA</div>
-      <div id="atlasEntryReason" class="subtitle" style="margin-top:5px">Checking setup confirmation, fresh benchmark, trusted book and expiry buffer.</div>
-      <div id="atlasEntryChecks" class="subtitle" style="margin-top:6px">Safety gate checks warming</div>
-      <div id="atlasExitRadar" class="subtitle" style="margin-top:7px">EXIT RADAR · no simulated position open</div>
-      <div id="atlasContractCall" class="value yellow" style="font-size:14px;margin-top:8px">CONTRACT · WAITING FOR QUOTES</div>
-      <div id="atlasContractEdge" class="subtitle" style="margin-top:4px">YES/NO contract price comparison warming</div>
-      <div id="atlasEntryScore" class="subtitle" style="margin-top:5px">Setup strength --/100</div>
-      <div class="subtitle" style="margin-top:6px">Separate from Pulse. XRP spot BUY/SELL setup and Kalshi YES/NO contract value are different decisions. Contract comparison is watch-only and based on uncalibrated Shadow scores; no orders are sent.</div>
-      <div class="subtitle" style="margin-top:5px">Setup strength is a heuristic score, not a win probability. Historical results are paper research only; journal files may reset when the hosting instance is replaced.</div>
+
     </div>
+    </details>
   </div>
+  <details class="advanced-details"><summary>System health &amp; AI model research</summary>
   <div class="quick-tile" style="margin-top:14px">
     <div class="label">Live system diagnostics · read-only</div>
     <div class="value yellow" id="diagnosticOverall">Checking system health…</div>
@@ -390,8 +417,9 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div id="shadowModelWarning" class="ai-disclaimer">Research only · untrained and uncalibrated · does not control paper entries.</div>
   
   </section>
+  </details>
   <button class="quick-action" id="atlasEntryJump" type="button" onclick="document.body.classList.add('show-details');setTimeout(()=>{const el=document.getElementById('atlasEntryAction');if(el)el.scrollIntoView({behavior:'smooth',block:'center'});},100)">Open Atlas Entry &amp; Exit Engine</button>
-  <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
+  <button class="quick-action" id="detailsToggle" type="button">Show full paper-trading history</button>
   <div class="subtitle" style="margin-top:8px">Paper trading only · no real-money orders are sent.</div>
 </div>
 
@@ -1987,5 +2015,29 @@ async function refreshAtlasEntryExit(){
 }
 refreshAtlasEntryExit();setInterval(refreshAtlasEntryExit,3000);
 </script>
+
+<script>
+let cvdPollBusy=false;
+async function refreshCvdPanel(){
+ if(cvdPollBusy)return;cvdPollBusy=true;
+ try{
+  const r=await fetch("/api/cvd?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(5000)});
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  const p=await r.json(),w=p.windows||{};
+  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
+  const fmt=n=>n==null?"--":(Number(n)>0?"+":"")+Number(n).toFixed(0);
+  for(const [key,id] of [["15s","15"],["1m","60"],["5m","300"]]){
+   const x=w[key]||{};set("cvd"+id,fmt(x.deltaContracts));
+   set("cvd"+id+"Detail",x.trades?("Buy "+x.buyContracts+" · Sell "+x.sellContracts+" · "+(x.pressurePct>0?"+":"")+(x.pressurePct??0)+"%"):"No trades in window");
+  }
+  set("cvdStatus",p.status==="LIVE"?"LIVE PRINTS":p.status==="QUIET"?"QUIET · LAST PRINT AGED":"WAITING FOR PRINTS");
+  const x=w["1m"]||{};set("cvdDivergence",x.divergence==="INSUFFICIENT TRADES"?"Price/flow divergence · collecting trades":"1m contract-price / CVD · "+x.divergence);
+  const status=document.getElementById("cvdStatus");if(status)status.className="subtitle "+(p.status==="LIVE"?"green":"yellow");
+ }catch(e){const s=document.getElementById("cvdStatus");if(s){s.textContent="CVD FEED UNAVAILABLE";s.className="subtitle yellow";}const d=document.getElementById("cvdDivergence");if(d)d.textContent=String(e&&e.message||e);}
+ finally{cvdPollBusy=false;}
+}
+refreshCvdPanel();setInterval(refreshCvdPanel,2000);
+</script>
+
 </body>
 </html>
