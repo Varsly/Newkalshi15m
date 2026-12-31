@@ -343,6 +343,29 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
 </div>
 
 <script>
+/* Dashboard runtime diagnostics: surface uncaught frontend errors in the compact panel. */
+window.__dashboardRuntime = { startedAt: Date.now(), errors: [], rejections: [] };
+window.addEventListener("error", function (event) {
+  var message = "JS runtime error: " + String(event.message || "unknown") +
+    (event.filename ? " · " + event.filename.split("/").pop() : "") +
+    (event.lineno ? ":" + event.lineno : "");
+  window.__dashboardRuntime.errors.push(message);
+  window.__dashboardRuntime.errors = window.__dashboardRuntime.errors.slice(-5);
+  var summary = document.getElementById("diagnosticSummary");
+  var activity = document.getElementById("quickActivity");
+  if (summary) summary.textContent = message;
+  if (activity) activity.textContent = message + " · runtime diagnostics active";
+});
+window.addEventListener("unhandledrejection", function (event) {
+  var reason = event.reason && event.reason.message ? event.reason.message : String(event.reason || "unknown");
+  var message = "Unhandled promise rejection: " + reason.slice(0, 180);
+  window.__dashboardRuntime.rejections.push(message);
+  window.__dashboardRuntime.rejections = window.__dashboardRuntime.rejections.slice(-5);
+  var summary = document.getElementById("diagnosticSummary");
+  var activity = document.getElementById("quickActivity");
+  if (summary) summary.textContent = message;
+  if (activity) activity.textContent = message + " · runtime diagnostics active";
+});
 /* Independent connection heartbeat: keeps the header accurate even if analytics JS fails. */
 (() => {
   const label = document.getElementById("connection");
