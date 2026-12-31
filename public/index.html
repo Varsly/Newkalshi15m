@@ -348,7 +348,11 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div class="cvd-hist-row"><span>5m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar5m"></div><div class="cvd-bar negative" id="cvdBar5mNeg"></div></div><b id="cvdVal5m">--</b></div>
     </div>
     <div id="cvdAlignment" class="subtitle" style="margin-top:9px">TIMEFRAME FLOW · waiting for enough prints</div>
-    <div class="subtitle" style="font-size:9px;margin-top:4px">Contract taker flow only; not XRP-wide spot volume.</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;padding:9px 10px;background:#08111d;border:1px solid #1e3045;border-radius:9px">
+      <div><div class="label">1-MINUTE CVD DIVERGENCE</div><div id="cvdDivergence" class="subtitle yellow" style="font-weight:800;margin-top:4px">COLLECTING DATA</div><div id="cvdDivergenceMeta" class="subtitle" style="font-size:9px;margin-top:3px">Waiting for enough trades</div></div>
+      <div id="cvdDivergenceMark" class="value yellow" style="font-size:13px;margin:0;text-align:right">--</div>
+    </div>
+    <div class="subtitle" style="font-size:9px;margin-top:5px">Divergence compares Kalshi YES contract price movement with contract taker flow; confirmation only, not XRP spot-wide flow.</div>
   </div>
   <div class="quick-tile" id="pulseScopePanel" style="margin-top:14px;padding:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -2057,6 +2061,16 @@ async function refreshCvdPanel(){
   set("cvdAlignment",alignment);
   const alignEl=document.getElementById("cvdAlignment");
   if(alignEl)alignEl.className="subtitle "+(unique.length===1&&available.length>=2?(unique[0]>0?"green":"red"):"yellow");
+  const divergence=String(one.divergence||"INSUFFICIENT TRADES");
+  const divergenceLabel=divergence==="BULLISH DIVERGENCE"?"BULLISH DIVERGENCE":divergence==="BEARISH DIVERGENCE"?"BEARISH DIVERGENCE":divergence==="NO DIVERGENCE"?"NO DIVERGENCE":"COLLECTING DATA";
+  const divergenceTone=divergence==="BULLISH DIVERGENCE"?"green":divergence==="BEARISH DIVERGENCE"?"red":"yellow";
+  set("cvdDivergence",divergenceLabel);
+  set("cvdDivergenceMark",divergence==="BULLISH DIVERGENCE"?"↗":divergence==="BEARISH DIVERGENCE"?"↘":divergence==="NO DIVERGENCE"?"—":"--");
+  const divergenceEl=document.getElementById("cvdDivergence"),divergenceMark=document.getElementById("cvdDivergenceMark");
+  if(divergenceEl)divergenceEl.className="subtitle "+divergenceTone;
+  if(divergenceMark)divergenceMark.className="value "+divergenceTone;
+  const priceMove=Number(one.priceChange);
+  set("cvdDivergenceMeta",Number(one.trades||0)+" prints · YES price "+(Number.isFinite(priceMove)?(priceMove>0?"+":"")+(priceMove*100).toFixed(2)+"¢":"--")+" · flow "+(Number.isFinite(delta)?signed(delta):"--"));
   set("cvdStatus",p.status==="LIVE"?"LIVE":p.status==="QUIET"?"QUIET · LAST PRINT AGED":"WAITING FOR PRINTS");
   const status=document.getElementById("cvdStatus");
   if(status)status.className="subtitle "+(p.status==="LIVE"?"green":"yellow");
