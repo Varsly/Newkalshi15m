@@ -7,6 +7,7 @@ const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
+const { createOrderbookSyncState } = require("./lib/orderbook-sync");
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
 const { shouldRecoverCfFeed, buildCfRecoveryCommands } = require("./lib/cf-feed-recovery");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
@@ -66,6 +67,7 @@ let cf5hzSid = null;
 let cf1hzSid = null;
 let lastCfRecoveryAt = 0;
 let lastOrderbookSeq = null;
+const orderbookSync = createOrderbookSyncState();
 let orderbookNeedsSnapshot = true;
 let lastSnapshotRequestAt = 0;
 const SNAPSHOT_MIN_INTERVAL_MS = 15000;
@@ -1042,6 +1044,7 @@ function requestOrderbookSnapshot() {
 // CLEAR ORDERBOOK
 
 function clearOrderbook() {
+  orderbookSync.reset();
   orderBook.yes = {};
   orderBook.no = {};
 
@@ -1532,6 +1535,7 @@ function connect() {
                 }
               }
 
+              orderbookSync.snapshotApplied();
               orderbookNeedsSnapshot = false;
 
               console.log(
@@ -1585,7 +1589,7 @@ function connect() {
 
               if (
                 ticker === latest.marketTicker &&
-                !orderbookNeedsSnapshot
+                orderbookSync.canApplyDelta()
               ) {
                 const side = data.side;
                 const price = String(
