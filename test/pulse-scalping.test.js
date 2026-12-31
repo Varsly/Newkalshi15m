@@ -30,8 +30,22 @@ test("detects a reversal only after short-term pressure breaks the recent micro 
     const price = i < 225 ? base : 0.60 + 225 * 0.00003 - (i - 225) * 0.000025;
     return { time: now - (239 - i) * 1000, price };
   });
-  const result = buildPulseScalpSnapshot(history, now, 0.606, null, history[239].price);
+  const mfi = { status: "LIVE", timeframes: { "15s": { ready: true, value: 70 } } };
+  const result = buildPulseScalpSnapshot(history, now, 0.606, null, history[239].price, mfi);
   assert.equal(result.reversal.side, "DOWN");
   assert.ok(result.reversal.score >= 70);
   assert.equal(result.setup, "REVERSAL");
+});
+
+test("reversal confirmation fails closed until real spot MFI is ready and aligned", () => {
+  const now = 1_800_000_000_000;
+  const history = Array.from({ length: 240 }, (_, i) => {
+    const base = 0.60 + Math.min(i, 225) * 0.00003;
+    const price = i < 225 ? base : 0.60 + 225 * 0.00003 - (i - 225) * 0.000025;
+    return { time: now - (239 - i) * 1000, price };
+  });
+  const result = buildPulseScalpSnapshot(history, now, 0.606, null, history[239].price);
+  assert.equal(result.reversal.side, "DOWN");
+  assert.ok(result.reversal.score < 70);
+  assert.match(result.reversal.reasons.join(" "), /MFI confirmation/);
 });
