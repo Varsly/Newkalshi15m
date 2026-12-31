@@ -753,19 +753,20 @@ function updateTrendIndicator() {
     for (const point of ticks) if (point.time <= target) chosen = point;
     return chosen && chosen.price > 0 ? chosen.price : null;
   };
-  const p5 = baseline(5), p15 = baseline(15);
-  const change5 = p5 ? (price / p5 - 1) * 100 : null;
-  const change15 = p15 ? (price / p15 - 1) * 100 : null;
+  const p60 = baseline(60);
+  const change60 = p60 ? (price / p60 - 1) * 100 : null;
   const emaGap = (ema5 / ema12 - 1) * 100;
-  const shortMove = change5 ?? ((price / closes[Math.max(0, closes.length - 5)] - 1) * 100);
-  const up = ema5 > ema12 && shortMove > 0;
-  const down = ema5 < ema12 && shortMove < 0;
-  const label = up ? "UPTREND" : down ? "DOWNTREND" : "SIDEWAYS / TRANSITION";
+  if (change60 === null || latest.time - ticks[0].time < 45000) {
+    show("LIVE · BUILDING 1-MIN TREND", "Samples: " + ticks.length, "Collecting a full minute of fresh benchmark ticks before classifying direction.", "yellow");
+    return;
+  }
+  const up = ema5 > ema12 && change60 > 0;
+  const down = ema5 < ema12 && change60 < 0;
+  const label = up ? "UPTREND · 1M" : down ? "DOWNTREND · 1M" : "SIDEWAYS / TRANSITION · 1M";
   const color = up ? "green" : down ? "red" : "yellow";
-  const score = Math.min(100, Math.round(Math.abs(emaGap) * 180 + Math.abs(shortMove) * 25 + (change15 === null ? 0 : Math.abs(change15) * 12)));
-  const longEvidence = change15 === null ? "15s baseline still building" : "15s " + (change15 >= 0 ? "+" : "") + change15.toFixed(4) + "%";
-  show(label, "Tick trend strength: " + score + "/100 · EMA5/12 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%",
-    "Live tick EMA + short momentum " + (up || down ? "aligned " + label.toLowerCase() : "mixed/flat") + " · 5s " + (shortMove >= 0 ? "+" : "") + shortMove.toFixed(4) + "% · " + longEvidence + " · " + ticks.length + " samples", color, score);
+  const score = Math.min(100, Math.round(Math.abs(emaGap) * 180 + Math.abs(change60) * 25));
+  show(label, "1-minute trend strength: " + score + "/100 · EMA5/12 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%",
+    "1-minute net move " + (change60 >= 0 ? "+" : "") + change60.toFixed(4) + "% · " + (up || down ? "EMA and 1m price direction aligned" : "EMA and 1m direction mixed/flat") + " · " + ticks.length + " samples", color, score);
 }
 function updateVolatilityWatch() {
   const feed = latestFeedData, now = Date.now(), fresh = Number(feed && feed.cfTimestamp);
@@ -1436,11 +1437,13 @@ window.addEventListener("pageshow", () => {
   }
   function renderTrend(){
     if(!trend||points.length<5){if(trend)trend.textContent="LIVE · BUILDING TICK SAMPLE";if(strength)strength.textContent="Samples: "+points.length;if(evidence)evidence.textContent="Live price samples arriving; collecting at least five before trend classification.";if(meter)meter.style.width=Math.min(100,points.length*20)+"%";return;}
-    var first=points[0].price,last=points[points.length-1].price,move=(last/first-1)*100;
+    var first=points[0],last=points[points.length-1];
+    if(last.time-first.time<45000){if(trend)trend.textContent="LIVE · BUILDING 1-MIN TREND";if(strength)strength.textContent="Samples: "+points.length;if(evidence)evidence.textContent="Waiting for a full minute of tick history before direction is classified.";if(meter)meter.style.width=Math.min(100,points.length*2)+"%";return;}
+    var move=(last.price/first.price-1)*100;
     var label=move>.00005?"UP":move<-.00005?"DOWN":"FLAT";
-    if(trend){trend.textContent="LIVE · "+label;trend.className="top-trend-signal "+(label==="UP"?"green":label==="DOWN"?"red":"yellow");}
-    if(strength)strength.textContent="5-sample momentum";
-    if(evidence)evidence.textContent="Rolling 60-second XRP sample · net change "+(move>=0?"+":"")+move.toFixed(4)+"%.";
+    if(trend){trend.textContent="LIVE · "+label+" · 1M";trend.className="top-trend-signal "+(label==="UP"?"green":label==="DOWN"?"red":"yellow");}
+    if(strength)strength.textContent="1-minute net direction";
+    if(evidence)evidence.textContent="Rolling 1-minute XRP sample · net change "+(move>=0?"+":"")+move.toFixed(4)+"%.";
     if(meter){meter.style.width=Math.min(100,Math.abs(move)*1000)+"%";meter.style.background=label==="UP"?"#36e0a1":label==="DOWN"?"#ff6c79":"#ffc857";}
   }
   async function poll(){
