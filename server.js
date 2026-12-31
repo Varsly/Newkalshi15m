@@ -606,10 +606,13 @@ function evaluatePaperEntry() {
   const bookTrusted = !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync");
   // Calibration/synthetic entries are disabled while we collect a clean sample.
   const calibrationMode = false;
+  // EXPERIMENTAL PAPER PROFILE: loosen directional thresholds to observe more
+  // entries, while keeping hard data-quality and payout protections intact.
+  // This changes simulated trade frequency only; never submits real orders.
   const profiles = [
-    { id:"conservative", label:"Conservative", one:0.0108, three:0.0225, gap:0.000072, maxSpread:0.088 },
-    { id:"balanced", label:"Balanced", one:0.0030, three:0.0060, gap:0.000025, maxSpread:0.180 },
-    { id:"aggressive", label:"Aggressive", one:0.0008, three:0.0015, gap:0.000008, maxSpread:0.250 }
+    { id:"conservative", label:"Conservative · relaxed", one:0.0060, three:0.0120, gap:0.000040, maxSpread:0.120 },
+    { id:"balanced", label:"Balanced · relaxed", one:0.0018, three:0.0035, gap:0.000015, maxSpread:0.220 },
+    { id:"aggressive", label:"Aggressive · relaxed", one:0.0004, three:0.0008, gap:0.000004, maxSpread:0.300 }
   ];
   const learning = selfLearningState.model || adaptiveLearning();
   for (const profile of profiles) { const m = learning.profiles[profile.id].thresholdMultiplier; profile.one *= m; profile.three *= m; }
