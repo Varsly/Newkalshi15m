@@ -1222,18 +1222,7 @@ async function updateQuickPanel() {
     if (apiErrors.length) $("quickActivity").textContent = "Some panels using safe fallback · " + apiErrors.join(" | ");
 
     if (failedApis.length) $("quickActivity").textContent = "Partial API outage · " + failedApis.join(", ") + " · remaining panels continue updating.";
-    if (!shadowR || !shadowR.ok) {
-      $("shadowModelDirection").textContent = "Model lab temporarily unavailable";
-      $("shadowModelWarning").textContent = "The core dashboard is still updating; research model API did not respond.";
-    }
-    // API data already parsed independently above.
-
-
-
-
-
-
-
+    // API responses are parsed JSON objects now; remove stale Response-wrapper references.
     const diagnosticsR = diagnostics;
     // The compact dashboard owns the header heartbeat; legacy detailed polling is disabled here.
     const header = $("connection");
@@ -1245,8 +1234,8 @@ async function updateQuickPanel() {
       headerDot.style.color = !status.connected ? "#ff5252" : benchmarkFresh ? "#36e0a1" : "#ffc857";
     }
     dashboardPhase = "health diagnostics";
-    if (diagnosticsR && diagnosticsR.ok) {
-      const diagnostics = await diagnosticsR.json();
+    if (diagnosticsR && typeof diagnosticsR.overall === "string") {
+      const diagnostics = diagnosticsR;
       const overall = $("diagnosticOverall");
       overall.textContent = diagnostics.overall.toUpperCase() + (diagnostics.entriesAllowed ? " · PAPER ENTRIES ENABLED" : " · ENTRY GATES CLOSED");
       overall.className = "value " + (diagnostics.overall === "healthy" ? "green" : diagnostics.overall === "blocked" ? "red" : "yellow");
