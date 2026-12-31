@@ -7,6 +7,7 @@ const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
+const { buildPulseReplay } = require("./lib/pulse-replay");
 const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament } = require("./lib/model-lab-intelligence");
@@ -425,7 +426,8 @@ function pulseScalpStats() {
       accuracyPct: decisive.length ? Number((correct / decisive.length * 100).toFixed(1)) : null,
       note: "Historical directional accuracy, not a probability forecast; flat outcomes excluded." };
   }
-  return { snapshot, scorecard, journal: { total: pulseScalpJournal.predictions.length,
+  const replay = buildPulseReplay(pulseScalpJournal.predictions, paperHistory);
+  return { snapshot, scorecard, replay, journal: { total: pulseScalpJournal.predictions.length,
     pending: pulseScalpJournal.predictions.filter(row => !row.outcomes || !row.outcomes["15s"] || !row.outcomes["60s"]).length,
     updatedAt: pulseScalpJournal.updatedAt,
     persistence: "Local service file; may reset if the hosting instance is replaced without persistent storage." },
