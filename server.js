@@ -328,6 +328,7 @@ function evaluateShadowModels() {
       regime: regimeSnapshot.regime,
       ...rawForecast,
       directionProbability: directional.heuristicProbability,
+      directionMlProbability: directionModel.probability,
       directionFeatures: directional.features,
       xrpDirectional: directional,
       directionOutcomes: {},
