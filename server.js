@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
+const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
 const { buildPulseEdgeLab, buildSignalQuality, simulateMarkout } = require("./lib/pulse-edge-lab");
@@ -1189,7 +1190,8 @@ async function refreshActiveMarket() {
     latest.marketCloseTime = market.close_time ?? null;
     clearOrderbook();
 
-    lastOrderbookSeq = null;
+    // Keep lastOrderbookSeq: the same orderbook subscription SID survives
+    // market rollover, so its sequence counter must remain monotonic.
     orderbookNeedsSnapshot = true;
 
     // ADD NEW TICKER MARKET
@@ -1464,6 +1466,14 @@ function connect() {
           if (
             message.type === "orderbook_snapshot"
           ) {
+            if (!shouldAcceptOrderbookSnapshot(message.seq, lastOrderbookSeq)) {
+              console.warn("STALE ORDERBOOK SNAPSHOT IGNORED:", JSON.stringify({
+                incomingSeq: message.seq, lastSeq: lastOrderbookSeq, ticker
+              }));
+              orderbookNeedsSnapshot = true;
+              requestOrderbookSnapshot();
+              return;
+            }
             lastOrderbookSeq = message.seq;
             if (ticker === latest.marketTicker) {
               orderbookRecoveryStats.snapshotsReceived++;
@@ -1521,20 +1531,23 @@ function connect() {
           // ORDERBOOK DELTA
 
           else {
-            const expectedSeq =
-              lastOrderbookSeq === null
-                ? null
-                : lastOrderbookSeq + 1;
+            const sequenceState = classifyOrderbookDelta(message.seq, lastOrderbookSeq);
 
-            if (
-              expectedSeq === null ||
-              message.seq !== expectedSeq
-            ) {
+            if (sequenceState === "stale") {
+              console.warn("STALE ORDERBOOK DELTA IGNORED:", JSON.stringify({
+                incomingSeq: message.seq, lastSeq: lastOrderbookSeq, ticker
+              }));
+              return;
+            }
+
+            if (sequenceState !== "next") {
               console.log(
                 "ORDERBOOK SEQUENCE GAP:",
                 lastOrderbookSeq,
                 "->",
-                message.seq
+                message.seq,
+                "state:",
+                sequenceState
               );
 
               const previousSeq = lastOrderbookSeq;
@@ -1542,7 +1555,7 @@ function connect() {
               orderbookNeedsSnapshot = true;
               orderbookRecoveryStats.sequenceGaps++;
               orderbookRecoveryStats.lastSequenceGapAt = new Date().toISOString();
-              recordOrderbookEvent("sequence_gap", { previousSeq, receivedSeq: message.seq, expectedSeq });
+              recordOrderbookEvent("sequence_gap", { previousSeq, receivedSeq: message.seq, sequenceState });
 
               clearOrderbook();
               requestOrderbookSnapshot();
