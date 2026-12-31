@@ -1,0 +1,88 @@
+const express = require("express");
+const https = require("https");
+const path = require("path");
+
+const app = express();
+const PORT = process.env.PORT || 10000;
+const SYMBOL = process.env.WTI_SYMBOL || "CL=F";
+const POLL_MS = Math.max(15000, Number(process.env.WTI_POLL_MS) || 30000);
+const history = [];
+let state = { status: "warming", symbol: SYMBOL, price: null, previousClose: null, changePct: null, timestamp: null, source: "Yahoo Finance chart (unofficial; may be delayed)", error: "Waiting for first quote" };
+let busy = false;
+
+function fetchJson(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { "User-Agent": "Mozilla/5.0 AtlasWTI/1.0", "Accept": "application/json" } }, res => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", chunk => body += chunk);
+      res.on("end", () => {
+        if (res.statusCode !== 200) return reject(new Error("Quote provider HTTP " + res.statusCode));
+        try { resolve(JSON.parse(body)); } catch (_) { reject(new Error("Quote provider returned invalid JSON")); }
+      });
+    });
+    req.setTimeout(12000, () => req.destroy(new Error("Quote provider timeout")));
+    req.on("error", reject);
+  });
+}
+function ema(values, period) {
+  if (!values.length) return null;
+  const k = 2 / (period + 1); let out = values[0];
+  for (let i = 1; i < values.length; i++) out = values[i] * k + out * (1-k);
+  return out;
+}
+function rsi(values, period = 14) {
+  if (values.length <= period) return null;
+  let gains = 0, losses = 0;
+  for (let i = values.length-period; i < values.length; i++) {
+    const d = values[i] - values[i-1]; if (d > 0) gains += d; else losses -= d;
+  }
+  if (losses === 0) return 100;
+  return 100 - 100 / (1 + gains/losses);
+}
+function analyse(rows) {
+  const closes = rows.map(x => x.close).filter(Number.isFinite);
+  if (closes.length < 22) return { status: "warming", note: "Need at least 22 one-minute closes before technical scoring.", samples: closes.length };
+  const last = closes[closes.length-1], e9 = ema(closes.slice(-80),9), e21 = ema(closes.slice(-120),21), r = rsi(closes,14);
+  const prev = closes[closes.length-2], roc1 = (last/prev-1)*100;
+  const roc5 = closes.length > 5 ? (last/closes[closes.length-6]-1)*100 : null;
+  const trend = e9 > e21 ? "UP" : e9 < e21 ? "DOWN" : "FLAT";
+  const reversalLong = (r <= 35 ? 25 : r <= 42 ? 12 : 0) + (roc1 > 0 ? 20 : 0) + (last > prev ? 15 : 0) + (e9 > e21 ? 20 : 0);
+  const reversalShort = (r >= 65 ? 25 : r >= 58 ? 12 : 0) + (roc1 < 0 ? 20 : 0) + (last < prev ? 15 : 0) + (e9 < e21 ? 20 : 0);
+  const pullbackLong = (trend === "UP" ? 35 : 0) + (last < e9 && last > e21 ? 25 : 0) + (r >= 40 && r <= 58 ? 20 : 0) + (roc1 > 0 ? 10 : 0);
+  const pullbackShort = (trend === "DOWN" ? 35 : 0) + (last > e9 && last < e21 ? 25 : 0) + (r >= 42 && r <= 60 ? 20 : 0) + (roc1 < 0 ? 10 : 0);
+  const best = Math.max(reversalLong,reversalShort,pullbackLong,pullbackShort);
+  const side = best < 55 ? "WAIT" : best === reversalLong ? "WATCH LONG REVERSAL" : best === reversalShort ? "WATCH SHORT REVERSAL" : best === pullbackLong ? "WATCH LONG PULLBACK" : "WATCH SHORT PULLBACK";
+  return { status:"ready", trend, ema9:e9, ema21:e21, rsi14:r, roc1mPct:roc1, roc5mPct:roc5,
+    reversal:{long:reversalLong,short:reversalShort}, pullback:{long:pullbackLong,short:pullbackShort},
+    setupScore:best, action:side, disclaimer:"Heuristic setup scores, not calibrated probabilities or proven trade expectancy. Paper research only." };
+}
+async function refresh() {
+  if (busy) return; busy = true;
+  try {
+    const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(SYMBOL) + "?range=1d&interval=1m&includePrePost=true";
+    const payload = await fetchJson(url);
+    const result = payload && payload.chart && payload.chart.result && payload.chart.result[0];
+    if (!result || !result.timestamp || !result.indicators || !result.indicators.quote || !result.indicators.quote[0]) throw new Error("No WTI candles returned for " + SYMBOL);
+    const q = result.indicators.quote[0], rows = result.timestamp.map((t,i)=>({time:t*1000,open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i],volume:q.volume[i]})).filter(x=>Number.isFinite(x.close));
+    if (!rows.length) throw new Error("WTI feed returned no valid closes");
+    const meta = result.meta || {}, last = rows[rows.length-1], prior = Number(meta.chartPreviousClose || meta.previousClose || rows[0].close);
+    history.splice(0,history.length,...rows.slice(-390));
+    state = { status:"live-data", symbol:SYMBOL, price:last.close, previousClose:prior,
+      changePct:prior ? (last.close/prior-1)*100 : null, timestamp:new Date(last.time).toISOString(),
+      receivedAt:new Date().toISOString(), source:"Yahoo Finance chart (unofficial; quote timing may be delayed)",
+      currency:meta.currency || "USD", exchange:meta.exchangeName || "NYM", instrument:meta.shortName || "WTI Crude Oil Futures",
+      analysis:analyse(history), error:null };
+  } catch (error) {
+    state = { ...state, status:state.price ? "stale" : "error", error:String(error.message || error), attemptedAt:new Date().toISOString() };
+    console.error("WTI FEED:", state.error);
+  } finally { busy = false; }
+}
+app.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
+app.use(express.static(path.join(__dirname,"public")));
+app.get("/",(req,res)=>res.sendFile(path.join(__dirname,"public","wti.html")));
+app.get("/api/wti",(req,res)=>res.json({...state,pollMs:POLL_MS,paperOnly:true}));
+app.get("/api/wti-history",(req,res)=>res.json({symbol:SYMBOL,interval:"1m",points:history,paperOnly:true}));
+app.get("/healthz",(req,res)=>res.json({ok:true,service:"atlas-wti",feedStatus:state.status,updatedAt:state.receivedAt||null}));
+app.listen(PORT,()=>console.log("Atlas WTI listening on "+PORT+" · "+SYMBOL));
+refresh(); setInterval(refresh,POLL_MS);
