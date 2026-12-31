@@ -149,7 +149,25 @@ function saveShadowJournal() {
     fs.renameSync(temp, SHADOW_FILE);
   } catch (error) { console.error("Shadow model journal save failed:", error.message); }
 }
+const SHADOW_HISTORY_FILE = path.join(__dirname, "data", "shadow-xrp-history.json");
 const shadowHistory = [];
+try {
+  if (fs.existsSync(SHADOW_HISTORY_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(SHADOW_HISTORY_FILE, "utf8"));
+    if (Array.isArray(saved)) shadowHistory.push(...saved.filter(p =>
+      Number.isFinite(Number(p.time)) && Number.isFinite(Number(p.price)) && Number(p.price) > 0 &&
+      Number(p.time) <= Date.now() && Number(p.time) >= Date.now() - 14400000
+    ).slice(-30000));
+  }
+} catch (error) { console.error("Shadow XRP history load failed:", error.message); }
+function saveShadowXrpHistory() {
+  try {
+    fs.mkdirSync(path.dirname(SHADOW_HISTORY_FILE), { recursive: true });
+    const temp = SHADOW_HISTORY_FILE + ".tmp";
+    fs.writeFileSync(temp, JSON.stringify(shadowHistory.slice(-30000)));
+    fs.renameSync(temp, SHADOW_HISTORY_FILE);
+  } catch (error) { console.error("Shadow XRP history save failed:", error.message); }
+}
 const shadowEngineStatus = {
   state: "starting", lastAttemptAt: null, lastForecastAt: null,
   reason: "Waiting for active market, strike and valid XRP benchmark data.", latestForecast: null,
@@ -176,31 +194,12 @@ function evaluateShadowModels() {
     return;
   }
   const sampledAt = Date.now();
-  // Rehydrate Shadow's rolling window from the shared/persisted XRP feed history.
-  // This avoids a cold 30/90s warmup after Render restarts and lets Shadow benefit
-  // from already-collected live ticks without relaxing source freshness checks.
-  if (Array.isArray(paperHistory) && paperHistory.length) {
-    for (const point of paperHistory) {
-      const pointTime = Number(point.time), pointPrice = Number(point.price);
-      if (Number.isFinite(pointTime) && pointTime > sampledAt - 14400000 &&
-          pointTime <= sampledAt && Number.isFinite(pointPrice) && pointPrice > 0) {
-        shadowHistory.push({ time: pointTime, price: pointPrice });
-      }
-    }
-    shadowHistory.sort((a, b) => Number(a.time) - Number(b.time));
-    const deduped = [];
-    for (const point of shadowHistory) {
-      const last = deduped[deduped.length - 1];
-      if (!last || Number(point.time) > Number(last.time)) deduped.push(point);
-      else if (Number(point.time) === Number(last.time)) deduped[deduped.length - 1] = point;
-    }
-    shadowHistory.splice(0, shadowHistory.length, ...deduped.slice(-30000));
-  }
   // Shadow also samples independently when official strike metadata is missing.
   const lastShadowPoint = shadowHistory[shadowHistory.length - 1];
-  if (!lastShadowPoint || sampledAt > Number(lastShadowPoint.time)) {
+  if (!lastShadowPoint || sampledAt - Number(lastShadowPoint.time) >= 1000) {
     shadowHistory.push({ time: sampledAt, price });
     while (shadowHistory.length && sampledAt - Number(shadowHistory[0].time) > 14400000) shadowHistory.shift();
+    saveShadowXrpHistory();
   }
   if (tickAgeMs < -30000 || tickAgeMs > 30000) {
     shadowEngineStatus.state = "waiting";
