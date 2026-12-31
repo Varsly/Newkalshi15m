@@ -15,3 +15,20 @@ test("markout simulator applies target, stop and explicit cost",()=>{
  const x=simulateMarkout(rows,history,{targetPct:.04,stopPct:.025,roundTripCostPct:.01,maxHoldMs:10000});
  assert.equal(x.trades,1);assert.equal(x.recent[0].exitReason,"TARGET");assert.equal(x.recent[0].netPct,.03);assert.equal(x.paperOnly,true);
 });
+
+test("markout lab reports payoff ratio and additive equity drawdown",()=>{
+ const at=Date.parse("2026-01-01T00:00:00Z");
+ const rows=[
+  {sampledAt:new Date(at).toISOString(),price:100,setup:"PULLBACK",setupSide:"UP"},
+  {sampledAt:new Date(at+20000).toISOString(),price:100,setup:"REVERSAL",setupSide:"UP"}
+ ];
+ const history=[
+  {time:at+1000,price:100.05},
+  {time:at+21000,price:99.97}
+ ];
+ const x=simulateMarkout(rows,history,{targetPct:.04,stopPct:.025,roundTripCostPct:.01,maxHoldMs:10000});
+ assert.equal(x.trades,2);
+ assert.equal(x.profitFactor,0.857);
+ assert.equal(x.maxDrawdownPct,0.035);
+ assert.equal(x.equityCurve.length,2);
+});
