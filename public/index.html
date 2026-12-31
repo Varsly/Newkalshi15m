@@ -333,20 +333,22 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="subtitle" id="atlasScore" style="margin-top:7px">Resolved forecasts: 0 · Accuracy: --</div>
     <div class="subtitle" id="atlasHealth" style="margin-top:7px">Local model · no external AI provider · paper-only.</div>
   </div>
-  <div class="quick-tile" id="cvdPanel" style="margin-top:10px;padding:12px 14px">
+  <div class="quick-tile" id="cvdPanel" style="margin-top:10px;padding:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-      <div><div class="label">CVD · FLOW HISTOGRAM</div><div class="subtitle" style="font-size:10px">Kalshi contract taker flow · UP (+) / DOWN (−)</div></div>
-      <strong id="cvdCompactSide" class="value yellow" style="font-size:15px;margin:0">WAIT</strong>
+      <div><div class="label">CVD · KALSHI ORDER FLOW</div><div class="subtitle" style="font-size:10px">Net taker contracts · UP (+) / DOWN (−)</div></div>
+      <span id="cvdStatus" class="subtitle yellow">WAITING</span>
+    </div>
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:12px">
+      <div><div class="label">1-MINUTE NET FLOW</div><div id="cvdNetValue" class="value yellow" style="font-size:30px;line-height:1.1;margin-top:5px">--</div><div id="cvdCompactMeta" class="subtitle" style="margin-top:5px">0 prints · pressure --</div></div>
+      <strong id="cvdCompactSide" class="value yellow" style="font-size:16px;margin:0 0 5px">WAIT</strong>
     </div>
     <div class="cvd-histogram" aria-label="Signed CVD histogram">
       <div class="cvd-hist-row"><span>15s</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar15"></div><div class="cvd-bar negative" id="cvdBar15Neg"></div></div><b id="cvdVal15">--</b></div>
       <div class="cvd-hist-row"><span>1m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar1m"></div><div class="cvd-bar negative" id="cvdBar1mNeg"></div></div><b id="cvdVal1m">--</b></div>
       <div class="cvd-hist-row"><span>5m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar5m"></div><div class="cvd-bar negative" id="cvdBar5mNeg"></div></div><b id="cvdVal5m">--</b></div>
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:7px">
-      <span id="cvdStatus" class="subtitle">Waiting for prints</span>
-      <span id="cvdCompactMeta" class="subtitle">0 prints · signed contracts</span>
-    </div>
+    <div id="cvdAlignment" class="subtitle" style="margin-top:9px">TIMEFRAME FLOW · waiting for enough prints</div>
+    <div class="subtitle" style="font-size:9px;margin-top:4px">Contract taker flow only; not XRP-wide spot volume.</div>
   </div>
   <div class="quick-tile" id="pulseScopePanel" style="margin-top:14px;padding:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -2039,11 +2041,22 @@ async function refreshCvdPanel(){
     set("cvdVal"+suffix,has?(d>0?"+":"")+d.toFixed(1):"--");
   });
   const one=windows["1m"]||{},delta=Number(one.deltaContracts),trades=Number(one.trades||0);
-  const side=trades<1||!Number.isFinite(delta)?"WAIT":delta>0?"UP":delta<0?"DOWN":"FLAT";
+  const hasOne=trades>0&&Number.isFinite(delta);
+  const side=!hasOne?"WAIT":delta>0?"UP":delta<0?"DOWN":"FLAT";
+  const signed=x=>(x>0?"+":"")+x.toFixed(1);
   set("cvdCompactSide",side);
-  const sideEl=document.getElementById("cvdCompactSide");
-  if(sideEl)sideEl.className="value "+(side==="UP"?"green":side==="DOWN"?"red":"yellow");
-  set("cvdCompactMeta",trades+" prints · 1m pressure "+(one.pressurePct==null?"--":(one.pressurePct>0?"+":"")+one.pressurePct+"%"));
+  set("cvdNetValue",hasOne?signed(delta):"--");
+  const sideEl=document.getElementById("cvdCompactSide"),netEl=document.getElementById("cvdNetValue");
+  const tone=side==="UP"?"green":side==="DOWN"?"red":"yellow";
+  if(sideEl)sideEl.className="value "+tone;
+  if(netEl)netEl.className="value "+tone;
+  set("cvdCompactMeta",trades+" prints · 1m pressure "+(one.pressurePct==null?"--":(Number(one.pressurePct)>0?"+":"")+Number(one.pressurePct).toFixed(1)+"%"));
+  const available=rows.map(([key])=>{const w=windows[key]||{},d=Number(w.deltaContracts);return Number(w.trades||0)>0&&Number.isFinite(d)&&d!==0?Math.sign(d):0;}).filter(Boolean);
+  const unique=[...new Set(available)];
+  const alignment=available.length<2?"TIMEFRAME FLOW · collecting prints":unique.length===1?"TIMEFRAMES ALIGNED · "+(unique[0]>0?"UP":"DOWN"):"TIMEFRAMES MIXED · conflicting flow";
+  set("cvdAlignment",alignment);
+  const alignEl=document.getElementById("cvdAlignment");
+  if(alignEl)alignEl.className="subtitle "+(unique.length===1&&available.length>=2?(unique[0]>0?"green":"red"):"yellow");
   set("cvdStatus",p.status==="LIVE"?"LIVE":p.status==="QUIET"?"QUIET · LAST PRINT AGED":"WAITING FOR PRINTS");
   const status=document.getElementById("cvdStatus");
   if(status)status.className="subtitle "+(p.status==="LIVE"?"green":"yellow");
