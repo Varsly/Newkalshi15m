@@ -63,7 +63,7 @@ async function refresh() {
     const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(SYMBOL) + "?range=1d&interval=1m&includePrePost=true";
     const payload = await fetchJson(url);
     const result = payload && payload.chart && payload.chart.result && payload.chart.result[0];
-    if (!result || !result.timestamp || !result.indicators || !result.indicators.quote || !result.indicators.quote[0]) throw new Error("No WTI candles returned for " + SYMBOL);
+    if (!result || !result.timestamp || !result.indicators || !result.indicators.quote || !result.indicators.quote[0]) { const providerError = payload && payload.chart && payload.chart.error; throw new Error("No WTI candles returned for " + SYMBOL + (providerError ? " · " + (providerError.description || providerError.code || JSON.stringify(providerError)) : " · response keys " + Object.keys(payload || {}).join(","))); }
     const q = result.indicators.quote[0], rows = result.timestamp.map((t,i)=>({time:t*1000,open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i],volume:q.volume[i]})).filter(x=>Number.isFinite(x.close));
     if (!rows.length) throw new Error("WTI feed returned no valid closes");
     const meta = result.meta || {}, last = rows[rows.length-1], prior = Number(meta.chartPreviousClose || meta.previousClose || rows[0].close);
