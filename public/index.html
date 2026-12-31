@@ -304,7 +304,24 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="subtitle" id="atlasScore" style="margin-top:7px">Resolved forecasts: 0 · Accuracy: --</div>
     <div class="subtitle" id="atlasHealth" style="margin-top:7px">Local model · no external AI provider · paper-only.</div>
   </div>
-  <div class="quick-tile" style="margin-top:14px"><div class="label">Technical indicator fusion v2 · research only</div><div class="value yellow" id="indicatorFusionSummary">Warming technical samples…</div><div class="subtitle" id="indicatorFusionDetails" style="margin-top:7px">EMA 9/21 · RSI 9/14 · MACD 8/21/5 · ATR · tick VWAP proxy · 15s/30s/1m/3m returns · swing/failure patterns · grouped agreement · volatility/time adaptive weights.</div></div>
+  <div class="quick-tile" id="pulseScopePanel" style="margin-top:14px;padding:14px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div><div class="label">PULSESCOPE · XRP TECHNICAL RADAR</div><div class="subtitle" style="margin-top:3px">Live benchmark · rolling 6-minute view · research only</div></div>
+      <div id="pulseScopePrice" class="value green" style="font-size:18px">XRP $--</div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px">
+      <div id="indicatorFusionSummary" class="value yellow">Warming technical samples…</div>
+      <div id="pulseScopeStrength" class="subtitle" style="white-space:nowrap">Strength --</div>
+    </div>
+    <div style="height:118px;width:100%;margin-top:10px;border-radius:9px;overflow:hidden;background:rgba(8,15,27,.72);border:1px solid rgba(148,163,184,.15)">
+      <canvas id="pulseScopeChart" aria-label="PulseScope rolling XRP live price chart" style="display:block;width:100%;height:118px"></canvas>
+    </div>
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px">
+      <span class="subtitle">OLDER</span><span id="pulseScopeRange" class="subtitle">Waiting for live samples</span><span class="subtitle">NOW</span>
+    </div>
+    <div id="indicatorFusionDetails" class="subtitle" style="margin-top:9px">EMA 9/21 · RSI 9/14 · MACD · ATR · VWAP proxy · short-term returns · price-action patterns.</div>
+    <div class="subtitle" style="margin-top:6px">PulseScope is an experimental indicator view, not a calibrated probability or trade instruction.</div>
+  </div>
   <div class="quick-tile" style="margin-top:14px">
     <div class="label">Live system diagnostics · read-only</div>
     <div class="value yellow" id="diagnosticOverall">Checking system health…</div>
@@ -1678,6 +1695,44 @@ refreshShadowStandalone();setInterval(refreshShadowStandalone,2500);
 
 /* Independent technical-fusion heartbeat: this panel must not depend on the
    large dashboard refresh succeeding. It reads the same research-only API. */
+const pulseScopeSamples = [];
+function drawPulseScopeChart(direction) {
+  const canvas = $("pulseScopeChart");
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 20) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = rect.width, h = rect.height, left = 9, right = w - 9, top = 10, bottom = h - 15;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = "rgba(148,163,184,.16)"; ctx.lineWidth = 1;
+  for (let i = 0; i < 4; i++) { const y = top + (bottom-top)*i/3; ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(right,y); ctx.stroke(); }
+  if (pulseScopeSamples.length < 2) {
+    ctx.fillStyle = "rgba(203,213,225,.75)"; ctx.font = "11px system-ui"; ctx.fillText("Collecting live XRP trace…", left+4, h/2);
+    return;
+  }
+  const values = pulseScopeSamples.map(p => p.price);
+  let min = Math.min(...values), max = Math.max(...values);
+  const pad = Math.max((max-min)*.18, Math.abs(max)*.000035);
+  min -= pad; max += pad;
+  const xAt = i => left + (right-left)*i/(values.length-1);
+  const yAt = v => bottom - (v-min)/(max-min)*(bottom-top);
+  ctx.beginPath();
+  values.forEach((v,i) => { const x=xAt(i), y=yAt(v); if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y); });
+  const stroke = direction === "UP" ? "#34d399" : direction === "DOWN" ? "#fb7185" : "#fbbf24";
+  ctx.strokeStyle=stroke; ctx.lineWidth=2; ctx.lineJoin="round"; ctx.lineCap="round"; ctx.stroke();
+  const lastX=xAt(values.length-1), lastY=yAt(values[values.length-1]);
+  ctx.lineTo(lastX,bottom); ctx.lineTo(left,bottom); ctx.closePath();
+  ctx.fillStyle=direction==="UP"?"rgba(52,211,153,.10)":direction==="DOWN"?"rgba(251,113,133,.10)":"rgba(251,191,36,.09)"; ctx.fill();
+  ctx.beginPath(); ctx.arc(lastX,lastY,3.5,0,Math.PI*2); ctx.fillStyle=stroke; ctx.fill();
+  ctx.fillStyle="rgba(203,213,225,.72)"; ctx.font="10px system-ui";
+  ctx.fillText(max.toFixed(5),left+2,top+1);
+  ctx.fillText(min.toFixed(5),left+2,bottom-2);
+}
 let technicalFusionPollBusy = false;
 async function refreshTechnicalFusionPanel() {
   if (technicalFusionPollBusy) return;
@@ -1691,6 +1746,17 @@ async function refreshTechnicalFusionPanel() {
     const engine = payload && payload.engine || {};
     const forecast = payload && payload.latest || null;
     const tech = forecast && forecast.technical || null;
+    const livePrice = Number(forecast && forecast.price);
+    if (Number.isFinite(livePrice) && livePrice > 0) {
+      const stamp = forecast.sampledAt ? Date.parse(forecast.sampledAt) : Date.now();
+      const last = pulseScopeSamples[pulseScopeSamples.length - 1];
+      if (!last || stamp > last.time) pulseScopeSamples.push({ time: stamp, price: livePrice });
+      while (pulseScopeSamples.length > 120 || (pulseScopeSamples.length > 1 && stamp - pulseScopeSamples[0].time > 6 * 60 * 1000)) pulseScopeSamples.shift();
+      const priceEl = $("pulseScopePrice");
+      if (priceEl) priceEl.textContent = "XRP $" + livePrice.toFixed(5);
+      const rangeEl = $("pulseScopeRange");
+      if (rangeEl) rangeEl.textContent = pulseScopeSamples.length + " live points";
+    }
     const summary = $("indicatorFusionSummary");
     const details = $("indicatorFusionDetails");
     if (!summary || !details) return;
@@ -1704,6 +1770,7 @@ async function refreshTechnicalFusionPanel() {
       summary.className = "value yellow";
       details.textContent = String(engine.reason || payload.note || "No technical forecast in /api/shadow-models") +
         sampleText + (payload._apiError ? " · " + payload._apiError : "");
+      drawPulseScopeChart("NEUTRAL");
       return;
     }
     const indicators = tech.indicators || {}, adaptive = tech.adaptive || {};
@@ -1713,6 +1780,9 @@ async function refreshTechnicalFusionPanel() {
       String(tech.status || "status unavailable") + " · " +
       Number(tech.agreement && tech.agreement.ratio || 0).toFixed(0) + "% group agreement";
     summary.className = "value " + (tech.direction === "UP" ? "green" : tech.direction === "DOWN" ? "red" : "yellow");
+    const strengthEl = $("pulseScopeStrength");
+    if (strengthEl) strengthEl.textContent = "Strength " + Number(tech.strength || 0).toFixed(0) + "/100";
+    drawPulseScopeChart(tech.direction);
     details.textContent = "History " + Number(tech.historySeconds || 0).toFixed(0) + "s / " +
       Number(tech.sampledSeconds || 0) + " 1s samples · EMA9/21 " +
       (indicators.ema9 != null && indicators.ema21 != null ? (indicators.ema9 > indicators.ema21 ? "bullish" : "bearish") : "warming") +
