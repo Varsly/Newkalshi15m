@@ -158,7 +158,7 @@ h1 {
 .paper-trade { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-top:1px solid #26344b; font-size:12px; }
 .live-chart-wrap { position:relative; margin-top:12px; background:#0b1321; border:1px solid #26344b; border-radius:10px; padding:10px; }
 .live-chart-meta { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; color:#899bb8; font-size:11px; margin-bottom:8px; }\n.session-trend-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid #26344b;border-radius:7px;background:#0a1421;font-size:10px;font-weight:800;letter-spacing:.35px;white-space:nowrap}.session-trend-badge.up{color:#36e0a1;border-color:#1d5748}.session-trend-badge.down{color:#ff6c79;border-color:#633348}.session-trend-badge.flat,.session-trend-badge.wait{color:#ffc857;border-color:#5a4b2c}
-#livePriceChart { display:block; width:100%; height:220px; }
+#livePriceChart { display:block; width:100%; height:155px; }
 @media(max-width: 420px) {
   body { padding: 12px; }
   .price { font-size: 30px; }
@@ -313,22 +313,24 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="quick-tile"><div class="label">Kalshi / orderbook</div><div class="value yellow" id="quickFeed">Checking…</div></div>
   </div>
   <div class="subtitle" id="quickActivity" style="margin-top:12px">Waiting for live bot activity…</div>
-  <div class="quick-tile" id="cvdPanel" style="margin-top:12px;padding:14px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="label">CVD · KALSHI XRP CONTRACT FLOW</div><div id="cvdStatus" class="subtitle">Waiting for prints</div></div>
-    <div class="cvd-grid">
-      <div><small>15 SEC</small><strong id="cvd15">--</strong><em id="cvd15Detail">No trades</em></div>
-      <div><small>1 MIN</small><strong id="cvd60">--</strong><em id="cvd60Detail">No trades</em></div>
-      <div><small>5 MIN</small><strong id="cvd300">--</strong><em id="cvd300Detail">No trades</em></div>
+  <div class="quick-tile" id="cvdPanel" style="margin-top:10px;padding:10px 12px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <div><div class="label">CVD · 1 MIN</div><div class="subtitle" style="font-size:10px">Kalshi YES-contract flow</div></div>
+      <div style="display:flex;align-items:baseline;gap:8px">
+        <strong id="cvdCompactValue" style="font-size:21px;font-variant-numeric:tabular-nums">--</strong>
+        <strong id="cvdCompactSide" class="value yellow" style="font-size:16px">WAIT</strong>
+      </div>
     </div>
-    <div id="cvdDivergence" class="subtitle" style="margin-top:9px">Price/flow divergence · waiting for executed trades</div>
-    <div class="subtitle" style="margin-top:5px">Measured YES-contract taker volume · not exchange-wide XRP spot CVD.</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:5px">
+      <span id="cvdStatus" class="subtitle">Waiting for prints</span>
+      <span id="cvdCompactMeta" class="subtitle">0 trades · signed contracts</span>
+    </div>
   </div>
   <div class="quick-tile" id="entrySummary" style="margin-top:10px;padding:14px">
     <div class="label">ATLAS ENTRY / EXIT</div>
     <div id="atlasEntryAction" class="value yellow" style="font-size:22px;margin-top:7px">WAIT · COLLECTING LIVE DATA</div>
     <div id="atlasEntryReason" class="subtitle" style="margin-top:5px">Checking live data and setup confirmation.</div>
     <div id="atlasEntryAgreement" class="subtitle" style="margin-top:5px">TIMEFRAME CHECKS · waiting for 15s / 60s confirmation</div>
-    <div id="atlasFlowContext" class="subtitle" style="margin-top:4px">KALSHI CVD · waiting for trade-flow context</div>
     <div id="atlasExitRadar" class="subtitle" style="margin-top:6px">EXIT RADAR · no simulated position open</div>
     <div id="atlasContractCall" class="subtitle" style="margin-top:5px">CONTRACT · WAITING FOR QUOTES</div>
     <div id="atlasContractEdge" class="subtitle" style="margin-top:4px">Contract value comparison warming</div>
@@ -683,7 +685,7 @@ function drawLivePriceChart() {
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const now = Date.now();
-  const points = liveChartPoints.slice(-120);
+  const points = liveChartPoints.slice(-80);
   if (!points.length) {
     ctx.fillStyle = "#899bb8";
     ctx.font = (12 * ratio) + "px sans-serif";
@@ -698,7 +700,7 @@ function drawLivePriceChart() {
   const x = time => { const index = points.findIndex(p => p.time === time); return pad.left + (points.length <= 1 ? 0.5 : Math.max(0, index) / (points.length - 1)) * plotW; };
   const y = price => pad.top + (max - price) / (max - min) * plotH;
   ctx.strokeStyle = "#26344b"; ctx.lineWidth = ratio;
-  for (let i = 0; i <= 4; i++) {
+  for (let i = 0; i <= 2; i++) {
     const yy = pad.top + plotH * i / 4;
     ctx.beginPath(); ctx.moveTo(pad.left, yy); ctx.lineTo(width - pad.right, yy); ctx.stroke();
   }
@@ -719,13 +721,6 @@ function drawLivePriceChart() {
       ctx.quadraticCurveTo(x(current.time),y(current.price),mx,my);
     }
     ctx.lineTo(x(latest.time),y(latest.price)); ctx.stroke();
-    // Keep subtle green/red tick traces so direction changes remain readable.
-    ctx.globalAlpha=.20; ctx.lineWidth=1*ratio;
-    for(let i=1;i<points.length;i++){
-      ctx.strokeStyle=points[i].price>=points[i-1].price?"#36e0a1":"#ff6c79";
-      ctx.beginPath();ctx.moveTo(x(points[i-1].time),y(points[i-1].price));ctx.lineTo(x(points[i].time),y(points[i].price));ctx.stroke();
-    }
-    ctx.globalAlpha=1;
   }
   // Mark paper entry points in the rolling live chart.
   for (const trade of paperTradeMarkers) {
@@ -734,7 +729,6 @@ function drawLivePriceChart() {
     const markerColor = trade.side === "yes" ? "#36e0a1" : "#ff6c79";
     ctx.save(); ctx.fillStyle=markerColor; ctx.strokeStyle="#080d18"; ctx.lineWidth=2*ratio;
     ctx.beginPath(); ctx.arc(x(entryTime),y(entryPrice),5*ratio,0,Math.PI*2); ctx.fill(); ctx.stroke();
-    ctx.font=(9*ratio)+"px sans-serif"; ctx.fillText((trade.strategyId||"paper")+" "+trade.side.toUpperCase(),x(entryTime)+7*ratio,y(entryPrice)-7*ratio);
     ctx.restore();
   }
   const latest = points[points.length - 1];
@@ -2008,7 +2002,6 @@ async function refreshAtlasEntryExit(){
   const a=document.getElementById("atlasEntryAction");if(a){a.textContent=p.action||"WAIT";a.className="value "+(String(p.action).includes("BUY")?"green":String(p.action).includes("SELL")?"red":"yellow");}
   set("atlasEntryReason",p.reason||"No decision reason");
   set("atlasEntryAgreement","TIMEFRAME CHECKS · "+Number(p.signalAgreement&&p.signalAgreement.score||0)+"% PASSED · "+(p.signalAgreement&&p.signalAgreement.confirmed?"CONFIRMED":"WAITING FOR FOLLOW-THROUGH"));
-  set("atlasFlowContext","KALSHI CVD · "+(p.flowContext&&p.flowContext.status||"NO DATA")+" · "+(p.flowContext&&p.flowContext.trades||0)+" trades · Δ "+(p.flowContext&&p.flowContext.deltaContracts!=null?p.flowContext.deltaContracts:"--")+" YES contracts · context only");
   set("atlasEntryChecks","SPOT · "+(p.checks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · ")+" | SETUP · "+(p.setupDetail&&p.setupDetail.confirmation||"--")+" | REV "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.state:"")+" | PB "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.state:"")+" | TREND "+(p.setupDetail&&p.setupDetail.trend||"--")+" | CONTRACT · "+(p.contractChecks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · "));
   set("atlasExitRadar","EXIT RADAR · "+(p.exitRadar&&p.exitRadar.long||"long --")+" · "+(p.exitRadar&&p.exitRadar.short||"short --"));
   const c=document.getElementById("atlasContractCall");if(c){c.textContent=p.contractCall||"WAIT · CONTRACT EDGE UNKNOWN";c.className="value "+(String(p.contractCall).includes("WATCH")?"green":"yellow");}
@@ -2029,14 +2022,18 @@ async function refreshCvdPanel(){
   if(!r.ok)throw new Error("HTTP "+r.status);
   const p=await r.json(),w=p.windows||{};
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
-  const fmt=n=>n==null?"--":(Number(n)>0?"+":"")+Number(n).toFixed(0);
-  for(const [key,id] of [["15s","15"],["1m","60"],["5m","300"]]){
-   const x=w[key]||{};set("cvd"+id,fmt(x.deltaContracts));
-   set("cvd"+id+"Detail",x.trades?("Buy "+x.buyContracts+" · Sell "+x.sellContracts+" · "+(x.pressurePct>0?"+":"")+(x.pressurePct??0)+"%"):"No trades in window");
-  }
-  set("cvdStatus",p.status==="LIVE"?"LIVE PRINTS":p.status==="QUIET"?"QUIET · LAST PRINT AGED":"WAITING FOR PRINTS");
-  const x=w["1m"]||{};set("cvdDivergence",x.divergence==="INSUFFICIENT TRADES"?"Price/flow divergence · collecting trades":"1m contract-price / CVD · "+x.divergence);
-  const status=document.getElementById("cvdStatus");if(status)status.className="subtitle "+(p.status==="LIVE"?"green":"yellow");
+  const x=(p.windows||{})["1m"]||{},delta=Number(x.deltaContracts),trades=Number(x.trades||0);
+  const enough=Number.isFinite(delta)&&trades>=3;
+  const side=!enough?"WAIT":delta>0?"YES":delta<0?"NO":"FLAT";
+  const sign=enough&&delta>0?"+":"";
+  set("cvdCompactValue",enough?sign+delta.toFixed(0):"--");
+  set("cvdCompactSide",side);
+  const sideEl=document.getElementById("cvdCompactSide");
+  if(sideEl)sideEl.className="value "+(side==="YES"?"green":side==="NO"?"red":"yellow");
+  set("cvdCompactMeta",trades+" trades · "+(x.pressurePct==null?"--":(x.pressurePct>0?"+":"")+x.pressurePct+"% pressure"));
+  set("cvdStatus",p.status==="LIVE"?"LIVE":p.status==="QUIET"?"QUIET · LAST PRINT AGED":"WAITING FOR PRINTS");
+  const status=document.getElementById("cvdStatus");
+  if(status)status.className="subtitle "+(p.status==="LIVE"?"green":"yellow");
  }catch(e){const s=document.getElementById("cvdStatus");if(s){s.textContent="CVD FEED UNAVAILABLE";s.className="subtitle yellow";}const d=document.getElementById("cvdDivergence");if(d)d.textContent=String(e&&e.message||e);}
  finally{cvdPollBusy=false;}
 }
