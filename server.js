@@ -176,8 +176,27 @@ function evaluateShadowModels() {
     return;
   }
   const sampledAt = Date.now();
-  // Shadow samples accepted live price snapshots independently of paper trader.
-  // This supports directional research when official contract metadata is absent.
+  // Rehydrate Shadow's rolling window from the shared/persisted XRP feed history.
+  // This avoids a cold 30/90s warmup after Render restarts and lets Shadow benefit
+  // from already-collected live ticks without relaxing source freshness checks.
+  if (Array.isArray(paperHistory) && paperHistory.length) {
+    for (const point of paperHistory) {
+      const pointTime = Number(point.time), pointPrice = Number(point.price);
+      if (Number.isFinite(pointTime) && pointTime > sampledAt - 14400000 &&
+          pointTime <= sampledAt && Number.isFinite(pointPrice) && pointPrice > 0) {
+        shadowHistory.push({ time: pointTime, price: pointPrice });
+      }
+    }
+    shadowHistory.sort((a, b) => Number(a.time) - Number(b.time));
+    const deduped = [];
+    for (const point of shadowHistory) {
+      const last = deduped[deduped.length - 1];
+      if (!last || Number(point.time) > Number(last.time)) deduped.push(point);
+      else if (Number(point.time) === Number(last.time)) deduped[deduped.length - 1] = point;
+    }
+    shadowHistory.splice(0, shadowHistory.length, ...deduped.slice(-30000));
+  }
+  // Shadow also samples independently when official strike metadata is missing.
   const lastShadowPoint = shadowHistory[shadowHistory.length - 1];
   if (!lastShadowPoint || sampledAt > Number(lastShadowPoint.time)) {
     shadowHistory.push({ time: sampledAt, price });
