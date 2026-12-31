@@ -194,7 +194,7 @@ function saveXrpHistory(force = false) {
   try {
     fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true });
     const temp = HISTORY_FILE + ".tmp";
-    fs.writeFileSync(temp, JSON.stringify(paperHistory.slice(-600)));
+    fs.writeFileSync(temp, JSON.stringify(paperHistory.slice(-20000)));
     fs.renameSync(temp, HISTORY_FILE);
     lastHistorySaveAt = Date.now();
   } catch (error) { console.error("XRP history save failed:", error.message); }
@@ -456,7 +456,7 @@ function evaluatePaperEntry() {
   }
   const last = paperHistory[paperHistory.length - 1];
   if (!last || time > last.time) paperHistory.push({ time, price });
-  while (paperHistory.length && time - paperHistory[0].time > 600000) paperHistory.shift();
+  while (paperHistory.length && time - paperHistory[0].time > 14400000) paperHistory.shift();
   saveXrpHistory();
   const ticker = latest.marketTicker;
   const reason = (code, detail = "") => {
@@ -1476,6 +1476,13 @@ app.get("/api/diagnostics", (req, res) => {
 });
 
 // DASHBOARD STATUS ENDPOINT
+
+app.get("/api/xrp-history", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const cutoff = Date.now() - 4 * 60 * 60 * 1000;
+  const points = paperHistory.filter(p => Number(p.time) >= cutoff && Number.isFinite(Number(p.price))).map(p => ({time:Number(p.time),price:Number(p.price)}));
+  res.json({window:"4h",available:points.length >= 2,points,firstTime:points[0]?.time || null,lastTime:points[points.length-1]?.time || null,sampleCount:points.length});
+});
 
 app.get("/api/status", (req, res) => {
   res.set("Cache-Control", "no-store");
