@@ -9,6 +9,7 @@ const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
 const { createOrderbookSyncState } = require("./lib/orderbook-sync");
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
+const { createXrpSpotMfiEngine } = require("./lib/xrp-spot-mfi");
 const { shouldRecoverCfFeed, buildCfRecoveryCommands } = require("./lib/cf-feed-recovery");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
@@ -64,6 +65,7 @@ let tickerSid = null;
 let orderbookSid = null;
 let tradeSid = null;
 const cvdEngine = createKalshiCvdEngine();
+const spotMfiEngine = createXrpSpotMfiEngine();
 let cf5hzSid = null;
 let cf1hzSid = null;
 let lastCfRecoveryAt = 0;
@@ -419,14 +421,16 @@ function resolvePulseScalpOutcomes() {
 }
 function pulseScalpStats() {
   const now = Date.now();
-  const snapshot = buildPulseScalpSnapshot(paperHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice);
+  const mfiSnapshot = spotMfiEngine.snapshot(now);
+  const snapshot = buildPulseScalpSnapshot(paperHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice, mfiSnapshot);
   const ticker = latest.marketTicker || null;
   const last = pulseScalpJournal.predictions[pulseScalpJournal.predictions.length - 1];
   if (snapshot.status === "LIVE" && (!last || last.ticker !== ticker || now - Date.parse(last.sampledAt) >= 15000)) {
     pulseScalpJournal.predictions.push({ sampledAt: snapshot.sampledAt, ticker, price: snapshot.price,
       trend: snapshot.trend, setup: snapshot.setup, setupSide: snapshot.setupSide,
       direction15s: snapshot.horizons["15s"].direction, direction60s: snapshot.horizons["60s"].direction,
-      momentum15sPct: snapshot.momentum15sPct, momentum60sPct: snapshot.momentum60sPct });
+      momentum15sPct: snapshot.momentum15sPct, momentum60sPct: snapshot.momentum60sPct,
+      rsi14: snapshot.rsi14, mfi15s: snapshot.mfi.timeframes["15s"].value, mfi1m: snapshot.mfi.timeframes["1m"].value });
     savePulseScalpJournal();
   }
   resolvePulseScalpOutcomes();
@@ -440,8 +444,20 @@ function pulseScalpStats() {
       accuracyPct: decisive.length ? Number((correct / decisive.length * 100).toFixed(1)) : null,
       note: "Historical directional accuracy, not a probability forecast; flat outcomes excluded." };
   }
+  const indicatorAccuracy = (horizon, field) => {
+    const rows = pulseScalpJournal.predictions.filter(row => row.outcomes && row.outcomes[horizon] &&
+      ["UP", "DOWN"].includes(row.outcomes[horizon].actual) && Number.isFinite(Number(row[field])));
+    const correct = rows.filter(row => (Number(row[field]) >= 50 ? "UP" : "DOWN") === row.outcomes[horizon].actual).length;
+    return { samples: rows.length, correct, accuracyPct: rows.length ? Number((correct / rows.length * 100).toFixed(1)) : null,
+      rule: "Above 50 = UP; below 50 = DOWN; flat outcomes excluded." };
+  };
+  const indicatorComparison = {
+    "15s": { rsi: indicatorAccuracy("15s", "rsi14"), mfi: indicatorAccuracy("15s", "mfi15s") },
+    "60s": { rsi: indicatorAccuracy("60s", "rsi14"), mfi: indicatorAccuracy("60s", "mfi1m") },
+    note: "Exploratory same-threshold comparison; RSI is legacy tick-sampled RSI while MFI uses Coinbase XRP-USD OHLCV bars. Samples are overlapping and not independent; do not treat this as proof of edge."
+  };
   const replay = buildPulseReplay(pulseScalpJournal.predictions, paperHistory);
-  return { snapshot, scorecard, replay, journal: { total: pulseScalpJournal.predictions.length,
+  return { snapshot, scorecard, indicatorComparison, replay, spotMfi: mfiSnapshot, journal: { total: pulseScalpJournal.predictions.length,
     pending: pulseScalpJournal.predictions.filter(row => !row.outcomes || !row.outcomes["15s"] || !row.outcomes["60s"]).length,
     updatedAt: pulseScalpJournal.updatedAt,
     persistence: "Local service file; may reset if the hosting instance is replaced without persistent storage." },
@@ -1892,6 +1908,11 @@ app.get("/api/atlas-entry-exit", (req, res) => {
   res.json({ ...buildEntryExit(stats.snapshot, market, forecast, now, flow), valueDecision });
 });
 
+app.get("/api/spot-mfi", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(spotMfiEngine.snapshot());
+});
+
 app.get("/api/cvd", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(cvdEngine.snapshot());
@@ -2033,6 +2054,7 @@ setInterval(settlePaperTrades, 15000);
 // START KALSHI CONNECTION
 
 connect();
+spotMfiEngine.connect(WebSocket);
 
 // Shadow has its own clocked sampler instead of relying on websocket callback cadence.
 // The websocket handler updates latest.cfPrice; this timer builds a continuous local
