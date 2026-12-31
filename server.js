@@ -163,17 +163,26 @@ function evaluateShadowModels() {
   if (!(price > 0)) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "Waiting for valid live XRP benchmark price."; return; }
   const directionalOnly = !(strike > 0);
   const modelStrike = directionalOnly ? price : strike;
-  const sampledAt = Number(latest.cfTimestamp);
-  if (!Number.isFinite(sampledAt)) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "No timestamped benchmark tick received yet."; return; }
-  // Shadow maintains its own live sampling path instead of relying on the
-  // paper-trader loop, which intentionally requires an official strike.
-  // This allows direction research to warm up when contract metadata is absent.
+  const sourceTimestamp = Number(latest.cfTimestamp);
+  if (!Number.isFinite(sourceTimestamp) || sourceTimestamp <= 0) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "No timestamped benchmark tick received yet."; return; }
+  // Validate freshness against the provider's source timestamp, but timestamp
+  // our rolling model samples locally at receipt/evaluation time. CF source
+  // timestamps can be sparse or repeat across payloads; using them as the
+  // history clock can silently prevent the 30s/90s baseline from ever filling.
+  const tickAgeMs = Date.now() - sourceTimestamp;
+  if (tickAgeMs < -30000 || tickAgeMs > 30000) {
+    shadowEngineStatus.state = "waiting";
+    shadowEngineStatus.reason = "XRP benchmark tick stale (" + Math.max(0, Math.round(tickAgeMs / 1000)) + "s); waiting for live feed.";
+    return;
+  }
+  const sampledAt = Date.now();
+  // Shadow samples accepted live price snapshots independently of paper trader.
+  // This supports directional research when official contract metadata is absent.
   const lastShadowPoint = shadowHistory[shadowHistory.length - 1];
   if (!lastShadowPoint || sampledAt > Number(lastShadowPoint.time)) {
     shadowHistory.push({ time: sampledAt, price });
     while (shadowHistory.length && sampledAt - Number(shadowHistory[0].time) > 14400000) shadowHistory.shift();
   }
-  const tickAgeMs = Date.now() - sampledAt;
   if (tickAgeMs < -30000 || tickAgeMs > 30000) {
     shadowEngineStatus.state = "waiting";
     shadowEngineStatus.reason = "XRP benchmark tick stale (" + Math.max(0, Math.round(tickAgeMs / 1000)) + "s); waiting for live feed.";
