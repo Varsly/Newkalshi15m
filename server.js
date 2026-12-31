@@ -1808,7 +1808,7 @@ app.get("/api/shadow-diagnostics", (req, res) => {
     forecast: shadowEngineStatus.latestForecast || shadowJournal.predictions[shadowJournal.predictions.length - 1] || null,
     paperOnly: true, researchOnly: true
   });
-}
+});
 // Run immediately and every second, independently of the websocket tick callback.
 // Forecast evaluation remains on its own cadence and on fresh feed updates.
 sampleShadowHistory();
