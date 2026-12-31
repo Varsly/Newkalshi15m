@@ -426,11 +426,11 @@ window.addEventListener("unhandledrejection", function (event) {
       }
       if (label) {
         if (!data.connected) label.textContent = "Kalshi disconnected · reconnecting";
-        else if (fresh) label.textContent = "Connected · XRP benchmark live";
+        else if (fresh) label.textContent = "Connected · XRP live";
         else if (tickCount > 0 && diagAge >= -30000 && diagAge <= 15000)
-          label.textContent = "Connected · benchmark tick seen · snapshot syncing";
-        else if (data.cfTimestamp) label.textContent = "Kalshi connected · XRP feed stale";
-        else label.textContent = "Kalshi connected · waiting XRP tick";
+          label.textContent = "Connected · XRP tick syncing";
+        else if (data.cfTimestamp) label.textContent = "Connected · XRP feed stale";
+        else label.textContent = "Connected · waiting for XRP";
       }
       if (dot) dot.style.color = !data.connected ? "#ff5252" : fresh ? "#36e0a1" : "#ffc857";
     } catch (error) {
