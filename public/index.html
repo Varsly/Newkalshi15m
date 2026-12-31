@@ -1535,12 +1535,20 @@ async function updateQuickPanel() {
     if (oldYesTile) oldYesTile.style.opacity = shadowSide === "NO" ? "0.68" : "1";
     if (oldNoTile) oldNoTile.style.opacity = shadowSide === "YES" ? "0.68" : "1";
     const tech=sm&&sm.technical||null; $("indicatorFusionSummary").textContent=tech?tech.direction+" · "+Number(tech.strength||0).toFixed(0)+"/100 strength · "+tech.status+" · "+Number(tech.agreement?.ratio||0).toFixed(0)+"% group agreement":"Warming technical samples…"; $("indicatorFusionSummary").className="value "+(tech&&tech.direction==="UP"?"green":tech&&tech.direction==="DOWN"?"red":"yellow"); const ti=tech&&tech.indicators||{},ta=tech&&tech.adaptive||{}; $("indicatorFusionDetails").textContent=tech?"EMA9/21 "+(ti.ema9&&ti.ema21?(ti.ema9>ti.ema21?"bullish":"bearish"):"warming")+" · RSI9/14 "+(ti.rsi9==null?"--":Number(ti.rsi9).toFixed(0))+"/"+(ti.rsi14==null?"--":Number(ti.rsi14).toFixed(0))+" · MACD hist "+(ti.macdHistogram==null?"--":Number(ti.macdHistogram).toFixed(7))+" · ATR1m "+(ta.atrPct==null?"--":Number(ta.atrPct).toFixed(4)+"%")+" · VWAP proxy dev "+(ti.vwapDeviationPct==null?"--":Number(ti.vwapDeviationPct).toFixed(4)+"%")+" · ROC 15s/30s/1m/3m "+[ti.return15sPct,ti.return30sPct,ti.return1mPct,ti.return3mPct].map(x=>x==null?"--":Number(x).toFixed(4)+"%").join(" / ")+" · failed breakout "+(ti.failedBreakoutUp?"UP trap":ti.failedBreakoutDown?"DOWN trap":"none")+" · ATR threshold "+(ta.momentumThresholdPct==null?"--":Number(ta.momentumThresholdPct).toFixed(4)+"%")+" · expiry factor "+(ta.timeFactor==null?"--":Number(ta.timeFactor).toFixed(2))+" · research only":"Technical fusion warms up; not connected to paper entries.";
+    const xd = sm && sm.xrpDirectional || {};
+    const dscore = shadow.directionalScorecard && shadow.directionalScorecard.horizons || {};
+    const d15 = dscore["15m"] || {};
+    const mlText = sm && sm.directionalChallenger && sm.directionalChallenger.probability != null
+      ? " · ML challenger " + Number(sm.directionalChallenger.probability).toFixed(1) + "% (" + (sm.directionalChallenger.samples || 0) + " resolved)"
+      : " · ML challenger warming (40+ resolved 15m labels required)";
     $("shadowModelForecast").textContent = sm
-      ? "Shadow ensemble · " + (sm.features?.bookTrusted ? "trusted book" : "book unavailable") +
-        " | Challenger: " + (sm.challenger?.direction || "WAIT") +
-        (Number.isFinite(Number(sm.challenger?.edgePts)) ? " · estimated edge " + Number(sm.challenger.edgePts).toFixed(1) + " pts" : "") +
-        " · " + (sm.challenger?.reason || "research baseline")
-      : "Momentum · mean reversion · order flow · market-implied benchmark";
+      ? "XRP-only direction: " + (Number(sm.directionProbability) >= 55 ? "UP" : Number(sm.directionProbability) <= 45 ? "DOWN" : "NEUTRAL") +
+        " · " + (sm.directionProbability == null ? "--" : Number(sm.directionProbability).toFixed(1) + "% UP score") +
+        " · regime " + (xd.regime || "WARMING") + " (" + (xd.regimeConfidence == null ? "--" : Number(xd.regimeConfidence).toFixed(0) + "%") + ")" +
+        " · 15m direction accuracy " + (d15.accuracy == null ? "--" : Number(d15.accuracy).toFixed(1) + "% / " + (d15.samples || 0) + " outcomes") +
+        mlText + " · contract score kept separate: " + (sm.direction === "YES" ? "YES" : sm.direction === "NO" ? "NO" : "NEUTRAL") +
+        " · " + (xd.regimeReason || "research-only")
+      : "Independent XRP direction model · multi-timeframe returns · regime · 5/15/30m outcome scoring · trained challenger pending";
     $("shadowModelScore").textContent = "Logged: " + shadow.total + " · Settled: " + shadow.resolved +
       " · Brier: " + (shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(4)) +
       " · Directional accuracy: " + (shadow.accuracy == null ? "--" : Number(shadow.accuracy).toFixed(1) + "%");
