@@ -10,6 +10,7 @@ const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament } = require("./lib/model-lab-intelligence");
 const { championChallenger } = require("./lib/champion-challenger");
+const { extractDirectionalFeatures, trainLogistic, predictLogistic, scoreDirectional } = require("./lib/shadow-direction");
 
 const app = express();
 
@@ -187,6 +188,42 @@ function smoothShadowLiveForecast(forecast, ticker, sampledAt) {
     liveSmoothing: { method: "adaptive_probability_ema", alpha, raw, smoothed: Number(smoothed.toFixed(2)),
       note: "Display-only smoothing; raw bucket forecasts remain unchanged for scoring." } };
 }
+function resolveShadowDirectionalOutcomes() {
+  let changed = false;
+  const horizons = [{ key: "5m", ms: 300000 }, { key: "15m", ms: 900000 }, { key: "30m", ms: 1800000 }];
+  for (const row of shadowJournal.predictions) {
+    if (!(Number(row.price) > 0) || !Number.isFinite(Date.parse(row.sampledAt || ""))) continue;
+    row.directionOutcomes = row.directionOutcomes || {};
+    const sampled = Date.parse(row.sampledAt);
+    for (const horizon of horizons) {
+      if (row.directionOutcomes[horizon.key]) continue;
+      const target = sampled + horizon.ms;
+      const future = shadowHistory.find(p => Number(p.time) >= target && Number(p.price) > 0);
+      if (!future) continue;
+      const movePct = (Number(future.price) / Number(row.price) - 1) * 100;
+      const label = Math.abs(movePct) <= 0.01 ? "FLAT" : movePct > 0 ? "UP" : "DOWN";
+      row.directionOutcomes[horizon.key] = {
+        targetAt: new Date(target).toISOString(), resolvedAt: new Date(Number(future.time)).toISOString(),
+        futurePrice: Number(future.price), returnPct: Number(movePct.toFixed(6)), label, flatThresholdPct: 0.01
+      };
+      changed = true;
+    }
+  }
+  if (changed) saveShadowJournal();
+  return changed;
+}
+let shadowDirectionTraining = { trainedAt: 0, model: { status: "WARMING", samples: 0, minSamples: 40, probability: null, weights: null } };
+function currentShadowDirectionModel(features) {
+  const resolvedCount = shadowJournal.predictions.filter(p => p.directionOutcomes &&
+    p.directionOutcomes["15m"] && ["UP", "DOWN"].includes(p.directionOutcomes["15m"].label) &&
+    Array.isArray(p.directionFeatures)).length;
+  if (Date.now() - shadowDirectionTraining.trainedAt >= 60000 ||
+      resolvedCount !== Number(shadowDirectionTraining.model.samples || 0)) {
+    shadowDirectionTraining.model = trainLogistic(shadowJournal.predictions);
+    shadowDirectionTraining.trainedAt = Date.now();
+  }
+  return { ...shadowDirectionTraining.model, probability: predictLogistic(shadowDirectionTraining.model, features) };
+}
 function evaluateShadowModels() {
   shadowEngineStatus.lastAttemptAt = new Date().toISOString();
   const ticker = latest.marketTicker;
@@ -220,6 +257,7 @@ function evaluateShadowModels() {
     shadowEngineStatus.reason = "XRP benchmark tick stale (" + Math.max(0, Math.round(tickAgeMs / 1000)) + "s); waiting for live feed.";
     return;
   }
+  resolveShadowDirectionalOutcomes();
   const bucket = Math.floor(sampledAt / 30000);
   // Bucket dedupe applies to research journaling only. The live forecast must
   // still refresh every evaluation with the newest spot, book and quote inputs.
@@ -254,6 +292,16 @@ function evaluateShadowModels() {
     return;
   }
   const rawForecast = forecast;
+  const directional = extractDirectionalFeatures(shadowHistory, Number(latest.cfPrice), sampledAt);
+  const directionModel = currentShadowDirectionModel(directional.features);
+  directional.mlProbability = directionModel.probability;
+  directional.mlStatus = directionModel.status;
+  directional.mlSamples = directionModel.samples;
+  directional.warmup = !(directional.returnsPct["300"] !== null && directional.returnsPct["900"] !== null);
+  forecast.xrpDirectional = directional;
+  forecast.directionProbability = directional.heuristicProbability;
+  forecast.directionalModel = { name: "Multi-timeframe XRP-only heuristic", probability: directional.heuristicProbability, status: directional.warmup ? "PROVISIONAL · short history" : "RESEARCH BASELINE" };
+  forecast.directionalChallenger = { name: "Logistic challenger trained on prior resolved forecasts", probability: directionModel.probability, status: directionModel.status, samples: directionModel.samples, autoPromotion: false };
   forecast = smoothShadowLiveForecast(forecast, ticker, sampledAt);
   if (directionalOnly) {
     forecast.forecastMode = "xrp_direction_only";
@@ -279,6 +327,10 @@ function evaluateShadowModels() {
       price: Number(latest.cfPrice), strike: Number(latest.strike), result: null,
       regime: regimeSnapshot.regime,
       ...rawForecast,
+      directionProbability: directional.heuristicProbability,
+      directionFeatures: directional.features,
+      xrpDirectional: directional,
+      directionOutcomes: {},
       challengerScoreYes: forecast.challenger && forecast.challenger.scoreYes !== null && forecast.challenger.scoreYes !== undefined && Number.isFinite(Number(forecast.challenger.scoreYes)) ? Number(forecast.challenger.scoreYes) : null,
       technicalScoreYes: forecast.technical && Number.isFinite(Number(forecast.technical.score)) ? Math.max(5,Math.min(95,50+Number(forecast.technical.score)*20)) : null });
     saveShadowJournal();
@@ -287,7 +339,15 @@ function evaluateShadowModels() {
   shadowEngineStatus.reason = "Live forecast refreshed · " + (bucketAlreadyJournaled ? "research bucket already journaled" : "new research bucket logged") + " · research-only. History " + shadowHistory.length + " samples.";
 }
 function shadowModelStats() {
-  return { engine: { ...shadowEngineStatus }, ...scoreShadowForecasts(shadowJournal.predictions), modelVersion: "shadow-ensemble-v1",
+  resolveShadowDirectionalOutcomes();
+  const directionResolved = shadowJournal.predictions.filter(p => p.directionOutcomes &&
+    p.directionOutcomes["15m"] && ["UP", "DOWN"].includes(p.directionOutcomes["15m"].label) &&
+    Array.isArray(p.directionFeatures)).length;
+  const directionModel = trainLogistic(shadowJournal.predictions);
+  return { engine: { ...shadowEngineStatus }, ...scoreShadowForecasts(shadowJournal.predictions),
+    directionalScorecard: scoreDirectional(shadowJournal.predictions),
+    directionalTraining: { status: directionModel.status, samples: directionModel.samples, minSamples: directionModel.minSamples, inSampleAccuracy: directionModel.inSampleAccuracy, autoPromotion: false },
+    directionalResolved15m: directionResolved, modelVersion: "shadow-ensemble-v2-direction",
     latest: shadowEngineStatus.latestForecast || shadowJournal.predictions[shadowJournal.predictions.length - 1] || null,
     note: "Research-only, untrained and uncalibrated model comparisons. No entries are generated from these forecasts." };
 }
