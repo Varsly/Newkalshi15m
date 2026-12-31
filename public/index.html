@@ -390,6 +390,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div id="shadowModelWarning" class="ai-disclaimer">Research only · untrained and uncalibrated · does not control paper entries.</div>
   
   </section>
+  <button class="quick-action" id="atlasEntryJump" type="button" onclick="document.body.classList.add('show-details');setTimeout(()=>{const el=document.getElementById('atlasEntryAction');if(el)el.scrollIntoView({behavior:'smooth',block:'center'});},100)">Open Atlas Entry &amp; Exit Engine</button>
   <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
   <div class="subtitle" style="margin-top:8px">Paper trading only · no real-money orders are sent.</div>
 </div>
