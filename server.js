@@ -7,6 +7,7 @@ const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
+const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
 const { buildPulseEdgeLab, buildSignalQuality, simulateMarkout } = require("./lib/pulse-edge-lab");
@@ -55,6 +56,8 @@ let retryTimer = null;
 let subId = 1;
 let tickerSid = null;
 let orderbookSid = null;
+let tradeSid = null;
+const cvdEngine = createKalshiCvdEngine();
 let cf5hzSid = null;
 let cf1hzSid = null;
 let lastOrderbookSeq = null;
@@ -1177,6 +1180,7 @@ async function refreshActiveMarket() {
     );
 
     latest.marketTicker = newTicker;
+    cvdEngine.setMarket(newTicker);
     latest.marketStatus = market.status;
     const strikeResolution = resolveMarketStrike(market);
 
@@ -1198,7 +1202,7 @@ async function refreshActiveMarket() {
 
     // The public strike feed remains available when WS is offline.
     if (ws && ws.readyState === WebSocket.OPEN && tickerSid && orderbookSid) {
-      for (const sid of [tickerSid, orderbookSid]) {
+      for (const sid of [tickerSid, orderbookSid, tradeSid].filter(sid => sid !== null)) {
         ws.send(JSON.stringify({
           id: subId++,
           cmd: "update_subscription",
@@ -1211,7 +1215,7 @@ async function refreshActiveMarket() {
       }
       requestOrderbookSnapshot();
       if (oldTicker) {
-        for (const sid of [tickerSid, orderbookSid]) {
+        for (const sid of [tickerSid, orderbookSid, tradeSid].filter(sid => sid !== null)) {
           ws.send(JSON.stringify({
             id: subId++,
             cmd: "update_subscription",
@@ -1265,6 +1269,7 @@ function connect() {
 
       tickerSid = null;
       orderbookSid = null;
+      tradeSid = null;
 
       lastOrderbookSeq = null;
       orderbookNeedsSnapshot = true;
@@ -1276,6 +1281,7 @@ function connect() {
         const market = await getActiveMarket();
 
         latest.marketTicker = market.ticker;
+        cvdEngine.setMarket(market.ticker);
         latest.marketStatus = market.status;
 
         const strikeResolution = resolveMarketStrike(market);
@@ -1321,7 +1327,8 @@ function connect() {
           params: {
             channels: [
               "ticker",
-              "orderbook_delta"
+              "orderbook_delta",
+              "trade"
             ],
             market_tickers: [
               latest.marketTicker
@@ -1367,6 +1374,7 @@ function connect() {
           }
 
           if (message.msg.channel === "ticker") { tickerSid = message.msg.sid; console.log("TICKER SID:", tickerSid); }
+          if (message.msg.channel === "trade") { tradeSid = message.msg.sid; console.log("TRADE SID:", tradeSid); }
           if (message.msg.channel === "cfbenchmarks_value_5hz") { cf5hzSid = message.msg.sid; console.log("CF 5HZ SUBSCRIBED:", cf5hzSid, "requested XRPUSD_RTI; requesting indexlist"); ws.send(JSON.stringify({ id: subId++, cmd: "update_subscription", params: { sid: cf5hzSid, action: "indexlist" } })); }
           if (message.msg.channel === "cfbenchmarks_value") { cf1hzSid = message.msg.sid; console.log("CF 1HZ SUBSCRIBED:", cf1hzSid, "requested XRPUSD_RTI; requesting indexlist"); ws.send(JSON.stringify({ id: subId++, cmd: "update_subscription", params: { sid: cf1hzSid, action: "indexlist" } })); }
         }
@@ -1446,6 +1454,11 @@ function connect() {
             evaluatePaperEntry();
           evaluateShadowModels();
           }
+        }
+
+        // Kalshi public trade prints: bid takers are aggressive YES buyers; ask takers are sellers.
+        if (message.type === "trade" && message.sid === tradeSid) {
+          if (data.market_ticker === latest.marketTicker && cvdEngine.recordTrade(data)) broadcast();
         }
 
         // ORDERBOOK SNAPSHOTS AND DELTAS
@@ -1620,6 +1633,7 @@ function connect() {
 
       tickerSid = null;
       orderbookSid = null;
+      tradeSid = null;
 
       lastOrderbookSeq = null;
       orderbookNeedsSnapshot = true;
@@ -1840,6 +1854,11 @@ app.get("/api/atlas-entry-exit", (req, res) => {
   const market = { tickAgeMs, secondsToClose, bookTrusted, quotesValid, ticker: latest.marketTicker,
     yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk };
   res.json(buildEntryExit(stats.snapshot, market, shadowEngineStatus.latestForecast, now));
+});
+
+app.get("/api/cvd", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(cvdEngine.snapshot());
 });
 
 app.get("/api/pulse-scalp", (req, res) => {
