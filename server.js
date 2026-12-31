@@ -151,7 +151,7 @@ function saveShadowJournal() {
 }
 const shadowEngineStatus = {
   state: "starting", lastAttemptAt: null, lastForecastAt: null,
-  reason: "Waiting for active market, strike and valid XRP benchmark data.",
+  reason: "Waiting for active market, strike and valid XRP benchmark data.", latestForecast: null,
   intervalMs: 5000, paperOnly: true, researchOnly: true
 };
 function evaluateShadowModels() {
@@ -159,7 +159,9 @@ function evaluateShadowModels() {
   const ticker = latest.marketTicker;
   const price = Number(latest.cfPrice), strike = Number(latest.strike);
   if (!ticker) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "No active Kalshi XRP 15-minute ticker."; return; }
-  if (!(price > 0) || !(strike > 0)) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "Waiting for valid live XRP price and official strike."; return; }
+  if (!(price > 0)) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "Waiting for valid live XRP benchmark price."; return; }
+  const directionalOnly = !(strike > 0);
+  const modelStrike = directionalOnly ? price : strike;
   const sampledAt = Number(latest.cfTimestamp);
   if (!Number.isFinite(sampledAt)) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "No timestamped benchmark tick received yet."; return; }
   const tickAgeMs = Date.now() - sampledAt;
@@ -176,12 +178,23 @@ function evaluateShadowModels() {
   }
   const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
   const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime)) ? (Date.parse(latest.marketCloseTime) - sampledAt) / 1000 : NaN;
-  const forecast = buildShadowForecast({ history: paperHistory, price: Number(latest.cfPrice), strike: Number(latest.strike), timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted });
+  const forecast = buildShadowForecast({ history: paperHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted });
   if (!forecast) {
     shadowEngineStatus.state = "warming";
-    shadowEngineStatus.reason = "Live inputs present, but model features are still warming up.";
+    shadowEngineStatus.reason = "Live price present; collecting at least 30 seconds of history for Shadow features.";
+    shadowEngineStatus.latestForecast = null;
     return;
   }
+  if (directionalOnly) {
+    forecast.forecastMode = "xrp_direction_only";
+    forecast.direction = forecast.yesProbability >= 55 ? "UP" : forecast.yesProbability <= 45 ? "DOWN" : "NEUTRAL";
+    forecast.warning = "XRP directional research proxy only: official Kalshi strike missing. Not a YES/NO contract forecast, not settlement-scored, untrained and uncalibrated.";
+    shadowEngineStatus.latestForecast = { ticker, sampledAt: new Date(sampledAt).toISOString(), price: Number(latest.cfPrice), ...forecast };
+    shadowEngineStatus.state = "active";
+    shadowEngineStatus.reason = "XRP directional-only research mode · official Kalshi strike missing; contract forecast disabled.";
+    return;
+  }
+  shadowEngineStatus.latestForecast = null;
   forecast.challenger = evaluateResearchChallenger({
     price: Number(latest.cfPrice), strike: Number(latest.strike),
     return1mPct: forecast.features.return1mPct, return3mPct: forecast.features.return3mPct,
@@ -202,7 +215,7 @@ function evaluateShadowModels() {
 }
 function shadowModelStats() {
   return { engine: { ...shadowEngineStatus }, ...scoreShadowForecasts(shadowJournal.predictions), modelVersion: "shadow-ensemble-v1",
-    latest: shadowJournal.predictions[shadowJournal.predictions.length - 1] || null,
+    latest: shadowEngineStatus.latestForecast || shadowJournal.predictions[shadowJournal.predictions.length - 1] || null,
     note: "Research-only, untrained and uncalibrated model comparisons. No entries are generated from these forecasts." };
 }
 let lastHistorySaveAt = 0;
