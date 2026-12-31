@@ -8,6 +8,7 @@ const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-mode
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
+const { classifyRegime, modelTournament } = require("./lib/model-lab-intelligence");
 
 const app = express();
 
@@ -1521,6 +1522,17 @@ app.get("/api/orderbook-health", (req, res) => {
 app.get("/api/shadow-models", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(shadowModelStats());
+});
+
+// Atlas Model Lab: regime context + settled per-component tournament, research-only.
+app.get("/api/model-lab-intelligence", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const now = Number(latest.cfTimestamp) || Date.now();
+  const regime = classifyRegime(paperHistory, now);
+  const tournament = modelTournament(shadowJournal.predictions);
+  res.json({ regime, tournament, currentPrice: latest.cfPrice, strike: latest.strike,
+    sampleCount: paperHistory.length, resolvedForecasts: shadowJournal.predictions.filter(p => p.result === "yes" || p.result === "no").length,
+    paperOnly: true, autoPromotion: false, updatedAt: new Date().toISOString() });
 });
 
 // Prediction snapshots are logged by the browser, then scored against Kalshi settlement.
