@@ -30,7 +30,7 @@ test("detects a reversal only after short-term pressure breaks the recent micro 
     const price = i < 225 ? base : 0.60 + 225 * 0.00003 - (i - 225) * 0.000025;
     return { time: now - (239 - i) * 1000, price };
   });
-  const mfi = { status: "LIVE", timeframes: { "15s": { ready: true, value: 70 } } };
+  const mfi = { status: "LIVE", tradeAgeMs: 500, timeframes: { "15s": { ready: true, value: 70 } } };
   const result = buildPulseScalpSnapshot(history, now, 0.606, null, history[239].price, mfi);
   assert.equal(result.reversal.side, "DOWN");
   assert.ok(result.reversal.score >= 70);
