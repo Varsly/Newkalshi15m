@@ -89,6 +89,7 @@ async function refresh() {
       openInterest: Number(market.open_interest || 0), marketStatus: market.status || "unknown",
       schedule: market.schedule || null, analysis: analyse(history),
       error: stale ? "Kalshi reference index timestamp is outside the 60-second freshness window" : null };
+    console.info("WTI KALSHI INDEX:", JSON.stringify({ticker:SYMBOL, priceUsdPerBarrel:Number(price.toFixed(4)), sourceAgeMs, contractSize, multiplier, stale}));
     if (stale) console.warn("WTI reference price stale by " + sourceAgeMs + "ms");
   } catch (error) {
     state = { ...state, status:state.price ? "stale" : "error", error:String(error.message || error), attemptedAt:new Date().toISOString() };
