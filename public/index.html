@@ -1489,7 +1489,8 @@ async function updateQuickPanel() {
     const shadowLiveStatus = $("shadowLiveStatus");
     if (shadowLiveStatus) shadowLiveStatus.textContent = "SHADOW " + String(shadowEngine.state || "WAITING").toUpperCase();
     if (shadowLiveStatus) shadowLiveStatus.title = shadowEngine.reason || "Shadow engine status unavailable";
-    const shadowSide = sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL";
+    const directionalMode = !!(sm && sm.forecastMode === "xrp_direction_only");
+    const shadowSide = directionalMode ? (sm.direction === "UP" ? "YES" : sm.direction === "DOWN" ? "NO" : "NEUTRAL") : (sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL");
     const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
       ? (shadowSide === "NO" ? 100 - Number(sm.yesProbability) : Number(sm.yesProbability))
       : null;
@@ -1502,6 +1503,23 @@ async function updateQuickPanel() {
     $("shadowModelDirection").innerHTML = shadowSide + ' <span>' + (shadowSide === "YES" ? "▲" : shadowSide === "NO" ? "▼" : "—") + '</span>';
     $("shadowModelDirection").style.color = shadowSide === "YES" ? "#42d7aa" : shadowSide === "NO" ? "#ff718c" : "#ffc857";
     $("shadowModelConfidence").textContent = shadowPercent === null ? "Awaiting signal confidence" : "Model lean · " + Math.max(shadowPercent, 100-shadowPercent).toFixed(1) + "% side score";
+    if (directionalMode) {
+      $("shadowModelConfidence").textContent = "XRP direction-only proxy · no official strike";
+      $("shadowModelForecast").textContent = "Price momentum · RSI · fast price action · MACD · no contract strike";
+      $("shadowModelWarning").textContent = sm.warning || "XRP direction research only · not a YES/NO contract forecast · paper trader unaffected.";
+      $("shadowModelRing").querySelector("small").textContent = "UP SCORE";
+      $("shadowYesPercent").parentElement.querySelector("b").textContent = "UP";
+      $("shadowYesPercent").parentElement.querySelector("small").textContent = "XRP DIRECTION";
+      $("shadowNoPercent").parentElement.querySelector("b").textContent = "DOWN";
+      $("shadowNoPercent").parentElement.querySelector("small").textContent = "XRP DIRECTION";
+    } else {
+      $("shadowModelRing").querySelector("small").textContent = "YES SCORE";
+      $("shadowYesPercent").parentElement.querySelector("b").textContent = "YES";
+      $("shadowYesPercent").parentElement.querySelector("small").textContent = "ABOVE STRIKE";
+      $("shadowNoPercent").parentElement.querySelector("b").textContent = "NO";
+      $("shadowNoPercent").parentElement.querySelector("small").textContent = "BELOW STRIKE";
+      $("shadowModelWarning").textContent = "Research only · untrained and uncalibrated · does not control paper entries.";
+    }
     $("shadowResolvedMetric").textContent = shadow.resolved ?? 0;
     $("shadowBrierMetric").textContent = shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(3);
     $("shadowAccuracyMetric").textContent = shadow.accuracy == null ? "--" : Number(shadow.accuracy).toFixed(1) + "%";
