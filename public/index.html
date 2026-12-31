@@ -258,6 +258,12 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
     <span id="connection">Connecting</span>
   </div>
 </header>
+<div class="top-trend-card" id="fourHourTrend" style="margin:0 0 16px">
+    <div class="label">XRP DIRECTIONAL TREND · LAST 4 HOURS</div>
+    <div class="top-trend-row"><div id="fourHourDirection" class="top-trend-signal yellow">COLLECTING HISTORY</div><div id="fourHourChange" class="top-trend-strength">4H change --</div></div>
+    <div class="subtitle" id="fourHourEvidence">Direction reflects the net move across four hours of stored XRP benchmark prices, not a forecast.</div>
+    <div class="trend-meter"><div id="fourHourMeterFill"></div></div>
+  </div>
 <div class="card" id="quickPanel">
   <div class="label">Bot quick overview</div>
   <div class="top-trend-card">
@@ -307,21 +313,7 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
     <div class="ai-metrics"><div><small>SETTLED</small><b id="shadowResolvedMetric">0</b></div><div><small>BRIER SCORE</small><b id="shadowBrierMetric">--</b></div><div><small>DIRECTIONAL ACC.</small><b id="shadowAccuracyMetric">--</b></div></div>
     <div id="shadowModelScore" class="ai-score-line">Logged: 0 · Settled: 0 · Brier: -- · Accuracy: --</div>
     <div id="shadowModelWarning" class="ai-disclaimer">Research only · untrained and uncalibrated · does not control paper entries.</div>
-    <div class="ai-model-detail" style="margin-top:12px;border:1px solid #31435d;border-radius:10px;padding:12px">
-      <span class="ai-detail-label">ATLAS ADAPTIVE INTELLIGENCE · PHASE 1</span>
-      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px">
-        <div><small style="color:#8493ad">MARKET REGIME</small><div id="atlasRegime" style="font-weight:700;color:#ffc857">WARMING</div></div>
-        <div><small style="color:#8493ad">REGIME CONFIDENCE</small><div id="atlasRegimeConfidence">--</div></div>
-        <div><small style="color:#8493ad">LAB SETTLED SAMPLES</small><div id="atlasLabSamples">0</div></div>
-      </div>
-      <div id="atlasRegimeReason" class="ai-disclaimer" style="margin-top:8px">Building valid price history…</div>
-      <div class="label" style="margin-top:12px">MODEL TOURNAMENT · COMPONENTS</div>
-      <div id="atlasTournament" class="ai-disclaimer" style="margin-top:7px">Waiting for officially settled forecast samples. Models are ranked only after 30 outcomes; no automatic promotion.</div>
-      <div class="label" style="margin-top:12px">CHAMPION vs CHALLENGER · WALK-FORWARD</div>
-      <div id="atlasChampionChallenger" class="ai-disclaimer" style="margin-top:7px">Collecting shared settled outcomes for both research models…</div>
-      <div id="atlasWalkForward" class="ai-disclaimer" style="margin-top:7px">Chronological holdout score appears after 20 resolved samples. No automatic promotion or weight changes.</div>
-      <div class="ai-disclaimer" style="margin-top:8px">Research metrics only · component probabilities are not yet calibrated · market-implied is a benchmark, not independent alpha · paper-only.</div>
-    </div>
+  
   </section>
   <button class="quick-action" id="detailsToggle" type="button">Show charts & detailed analytics</button>
   <div class="subtitle" style="margin-top:8px">Paper trading only · no real-money orders are sent.</div>
@@ -1326,6 +1318,19 @@ async function updateQuickPanel() {
       : (atlas.reason || "Waiting for fresh local XRP/Kalshi model inputs.");
     $("atlasScore").textContent = "Directional accuracy: " + (atlas.directionalAccuracy == null ? "--" : Number(atlas.directionalAccuracy).toFixed(1) + "%") +
       " · Resolved: " + (atlas.resolvedForecasts || 0) + " · Forecasts: " + (atlas.forecastCount || 0);
+    dashboardPhase = "four-hour directional trend";
+    const fourHour = await safeJson("/api/xrp-history?window=4h", {points:[],available:false});
+    const fourPoints = Array.isArray(fourHour.points) ? fourHour.points : [];
+    const fourFirst = fourPoints.length ? Number(fourPoints[0].price) : NaN;
+    const fourLast = fourPoints.length ? Number(fourPoints[fourPoints.length-1].price) : NaN;
+    const fourPct = Number.isFinite(fourFirst) && fourFirst > 0 && Number.isFinite(fourLast) ? (fourLast-fourFirst)/fourFirst*100 : null;
+    const fourDir = fourPct === null || fourPoints.length < 2 ? "COLLECTING HISTORY" : fourPct > 0.015 ? "UP ▲" : fourPct < -0.015 ? "DOWN ▼" : "SIDEWAYS";
+    $("fourHourDirection").textContent = fourDir;
+    $("fourHourDirection").className = "top-trend-signal " + (fourDir.startsWith("UP") ? "green" : fourDir.startsWith("DOWN") ? "red" : "yellow");
+    $("fourHourChange").textContent = fourPct === null ? "4H change --" : (fourPct >= 0 ? "+" : "") + fourPct.toFixed(3) + "% · " + fourPoints.length + " samples";
+    $("fourHourEvidence").textContent = fourPct === null ? "Building four-hour price history; this panel will show UP, DOWN, or SIDEWAYS once enough data is available." : "Start " + fourFirst.toFixed(6) + " → latest " + fourLast.toFixed(6) + " · " + (fourHour.available ? "4-hour benchmark history" : "available stored history");
+    $("fourHourMeterFill").style.width = fourPct === null ? "0%" : Math.min(100,Math.abs(fourPct)*120).toFixed(1) + "%";
+    $("fourHourMeterFill").style.background = fourDir.startsWith("UP") ? "#36e0a1" : fourDir.startsWith("DOWN") ? "#ff6c79" : "#ffc857";
     dashboardPhase = "shadow model lab";
     const regime = intelligence.regime || {};
     $("atlasRegime").textContent = regime.regime || "WARMING";
