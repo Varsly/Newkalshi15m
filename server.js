@@ -8,6 +8,7 @@ const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-mode
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
+const { shouldRecoverCfFeed, buildCfRecoveryCommands } = require("./lib/cf-feed-recovery");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
 const { buildPulseEdgeLab, buildSignalQuality, simulateMarkout } = require("./lib/pulse-edge-lab");
@@ -60,6 +61,7 @@ let tradeSid = null;
 const cvdEngine = createKalshiCvdEngine();
 let cf5hzSid = null;
 let cf1hzSid = null;
+let lastCfRecoveryAt = 0;
 let lastOrderbookSeq = null;
 let orderbookNeedsSnapshot = true;
 let lastSnapshotRequestAt = 0;
@@ -1270,6 +1272,8 @@ function connect() {
       tickerSid = null;
       orderbookSid = null;
       tradeSid = null;
+      cf5hzSid = null;
+      cf1hzSid = null;
 
       lastOrderbookSeq = null;
       orderbookNeedsSnapshot = true;
@@ -1634,6 +1638,8 @@ function connect() {
       tickerSid = null;
       orderbookSid = null;
       tradeSid = null;
+      cf5hzSid = null;
+      cf1hzSid = null;
 
       lastOrderbookSeq = null;
       orderbookNeedsSnapshot = true;
@@ -2081,13 +2087,31 @@ evaluateShadowModels();
 setInterval(sampleShadowHistory, 1000);
 setInterval(evaluateShadowModels, shadowEngineStatus.intervalMs);
 
-// Feed watchdog: a socket can stay OPEN while benchmark messages stop arriving.
-// Recycle stale sessions automatically so the dashboard doesn't sit in a false-live state.
+// CF feed watchdog: recover only the benchmark index subscriptions.
+// Do not tear down the shared Kalshi socket: doing so also interrupts ticker,
+// orderbook and trade streams, creating extra gaps in the dashboard.
 setInterval(() => {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  const lastTick = Number(latest.cfTimestamp || 0);
-  if (lastTick && Date.now() - lastTick > 30000) {
-    console.warn("FEED WATCHDOG: benchmark tick stale >30s; recycling Kalshi websocket");
-    try { ws.terminate(); } catch (_) {}
+  const now = Date.now();
+  const ready = ws && ws.readyState === WebSocket.OPEN;
+  if (!shouldRecoverCfFeed({
+    readyState: ready ? WebSocket.OPEN : -1,
+    openState: WebSocket.OPEN,
+    lastTickAt: latest.cfTimestamp,
+    now,
+    lastRecoveryAt: lastCfRecoveryAt,
+    staleAfterMs: 30000,
+    cooldownMs: 60000
+  })) return;
+  const commands = buildCfRecoveryCommands([cf5hzSid, cf1hzSid], subId);
+  if (!commands.length) return;
+  try {
+    for (const command of commands) {
+      ws.send(JSON.stringify(command));
+      subId = Math.max(subId, command.id + 1);
+    }
+    lastCfRecoveryAt = now;
+    console.warn("CF FEED RECOVERY: refreshed XRP index subscriptions without interrupting Kalshi market streams");
+  } catch (error) {
+    console.warn("CF FEED RECOVERY FAILED:", error.message);
   }
 }, 10000);
