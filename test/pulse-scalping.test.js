@@ -69,3 +69,22 @@ test("pullback confirmation also requires fresh aligned spot MFI", () => {
   assert.equal(ready.pullback.state, "TRIGGERED");
   assert.equal(ready.pullback.triggerReady, true);
 });
+
+test("detects and reports a bullish fair value gap from closed 15-second candles", () => {
+  const now = 1_800_000_000_000;
+  const interval = 15000;
+  const start = Math.floor(now / interval) * interval - 5 * interval;
+  const levels = [0.6000, 0.6010, 0.6030, 0.6035, 0.6040];
+  const history = [];
+  for (let bar = 0; bar < levels.length; bar++) {
+    for (let second = 0; second < 15; second++) {
+      history.push({ time: start + bar * interval + second * 1000, price: levels[bar] });
+    }
+  }
+  const result = buildPulseScalpSnapshot(history, now, null, null, 0.6042);
+  const fvg = result.fvg.timeframes["15s"].bullish;
+  assert.ok(fvg, "expected a bullish three-candle imbalance");
+  assert.equal(fvg.side, "BULLISH");
+  assert.equal(fvg.state, "ACTIVE");
+  assert.ok(fvg.upper > fvg.lower);
+});
