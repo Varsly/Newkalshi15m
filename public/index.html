@@ -242,6 +242,13 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
 .ai-score-line{font-size:10px;color:#8197b1;margin-top:10px}.ai-disclaimer{font-size:10px;line-height:1.5;color:#647b97;margin-top:8px}
 @media(max-width:480px){.ai-lab{padding:14px!important}.ai-lab-title{font-size:16px}.ai-ring{width:70px;height:70px}.ai-prob{padding:10px}.ai-prob strong{font-size:20px}.ai-metrics b{font-size:14px}.ai-chart-head span:last-child{max-width:110px}}
 
+
+/* Keep the dashboard masthead stable; status text updates must not reflow the title. */
+header{min-height:84px;align-items:center;gap:14px}
+header>div:first-child{flex:0 0 auto;min-width:0}
+header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;display:flex;align-items:center;overflow-wrap:anywhere}
+#connection{display:block;line-height:1.35;min-height:16px}
+@media(max-width:560px){header{align-items:flex-start;flex-wrap:wrap}header>.status{flex:1 1 100%;max-width:none}}
 </style>
 </head>
 
@@ -1400,12 +1407,13 @@ async function updateQuickPanel() {
       " · Last evaluation: " + (atlas.lastEvaluatedAt ? new Date(atlas.lastEvaluatedAt).toLocaleTimeString() : "not yet") +
       " · " + (atlas.paperOnly ? "paper-only" : "mode unknown") + " · no external AI calls.";
   } catch (error) {
-    const msg = "Dashboard stopped at " + dashboardPhase + ": " + (error && error.message ? error.message : "request failed") + " · retrying";
-    ["quickBot","diagnosticOverall","atlasState","shadowModelDirection"].forEach(id => { const el=$(id); if(el) el.textContent="API retrying"; });
-    $("quickActivity").textContent = msg;
-    $("diagnosticSummary").textContent = msg;
-    $("atlasForecast").textContent = msg;
-    $("shadowModelWarning").textContent = msg;
+    const msg = "Dashboard panel error at " + dashboardPhase + ": " + (error && error.message ? error.message : "unknown error");
+    // Keep the live dashboard panels intact; expose the exception without replacing valid data with a fake API outage.
+    const activity = $("quickActivity");
+    if (activity) activity.textContent = msg + " · next refresh will retry";
+    const summary = $("diagnosticSummary");
+    if (summary) summary.textContent = msg;
+    console.error("[dashboard refresh]", dashboardPhase, error);
   } finally {
     quickPanelUpdateInFlight = false;
   }
