@@ -1770,6 +1770,7 @@ connect();
 // history from that latest value, provided the benchmark source timestamp is fresh.
 // This separates sample accumulation from feed message frequency and market-book events.
 let shadowHistoryRehydrated = false;
+let lastShadowSamplerLogAt = 0;
 function sampleShadowHistory() {
   // Rehydrate once from the main live XRP history at process startup. Shadow's
   // own file may be ephemeral on Render, while paperHistory is loaded/maintained
@@ -1800,6 +1801,10 @@ function sampleShadowHistory() {
   if (!(price > 0) || !Number.isFinite(sourceTimestamp) || age < -30000 || age > 30000) {
     shadowEngineStatus.lastSamplerAt = new Date(now).toISOString();
     shadowEngineStatus.samplerStatus = "blocked_stale_or_missing_benchmark";
+    if (now - lastShadowSamplerLogAt >= 30000) {
+      lastShadowSamplerLogAt = now;
+      console.warn("SHADOW SAMPLER BLOCKED:", JSON.stringify({ price, sourceTimestamp, sourceAgeMs: Number.isFinite(age) ? Math.round(age) : null, historyCount: shadowHistory.length, state: shadowEngineStatus.state, reason: shadowEngineStatus.reason }));
+    }
     return;
   }
   const last = shadowHistory[shadowHistory.length - 1];
@@ -1817,6 +1822,10 @@ function sampleShadowHistory() {
     sourceTickAgeMs: Math.round(age),
     latestPrice: price
   };
+  if (now - lastShadowSamplerLogAt >= 30000) {
+    lastShadowSamplerLogAt = now;
+    console.info("SHADOW SAMPLER HEALTH:", JSON.stringify({ ...shadowEngineStatus.samplerDiagnostics, status: shadowEngineStatus.samplerStatus, state: shadowEngineStatus.state, reason: shadowEngineStatus.reason, lastForecastAt: shadowEngineStatus.lastForecastAt }));
+  }
 }
 app.get("/api/shadow-diagnostics", (req, res) => {
   res.set("Cache-Control", "no-store");
