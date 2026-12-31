@@ -403,11 +403,11 @@ window.addEventListener("unhandledrejection", function (event) {
       const diagAge = lastTickAt ? Date.now() - lastTickAt : Infinity;
       if (label) {
         if (!data.connected) label.textContent = "Kalshi disconnected · reconnecting";
-        else if (fresh) label.textContent = "Connected · XRP live $" + Number(data.cfPrice).toFixed(5);
+        else if (fresh) label.textContent = "Connected · XRP benchmark live";
         else if (tickCount > 0 && diagAge >= -30000 && diagAge <= 15000)
-          label.textContent = "API tick seen · " + tickCount + " ticks · $" + lastTickPrice.toFixed(5) + " · snapshot not fresh";
+          label.textContent = "Connected · benchmark tick seen · snapshot syncing";
         else if (data.cfTimestamp) label.textContent = "Kalshi connected · XRP feed stale";
-        else label.textContent = "Kalshi connected · waiting XRP tick (count " + tickCount + ")";
+        else label.textContent = "Kalshi connected · waiting XRP tick";
       }
       if (dot) dot.style.color = !data.connected ? "#ff5252" : fresh ? "#36e0a1" : "#ffc857";
     } catch (error) {
@@ -1340,7 +1340,27 @@ async function updateQuickPanel() {
       " · Resolved: " + (atlas.resolvedForecasts || 0) + " · Forecasts: " + (atlas.forecastCount || 0);
     dashboardPhase = "four-hour directional trend";
     const fourHour = await safeJson("/api/xrp-history?window=4h", {points:[],available:false});
-    const fourPoints = Array.isArray(fourHour.points) ? fourHour.points : [];
+    // Persist a rolling client archive so trend history survives reloads and
+    // Render free-instance restarts (which can erase server-local files).
+    const fourHourKey = "atlas_xrp_history_4h_v1";
+    const fourCutoff = Date.now() - 4 * 60 * 60 * 1000;
+    let savedFourPoints = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(fourHourKey) || "[]");
+      if (Array.isArray(saved)) savedFourPoints = saved.filter(p =>
+        Number.isFinite(Number(p.time)) && Number(p.time) >= fourCutoff &&
+        Number.isFinite(Number(p.price)) && Number(p.price) > 0
+      );
+    } catch (_) {}
+    const apiFourPoints = Array.isArray(fourHour.points) ? fourHour.points : [];
+    const fourPointMap = new Map();
+    for (const p of [...savedFourPoints, ...apiFourPoints]) {
+      const time = Number(p.time), price = Number(p.price);
+      if (Number.isFinite(time) && time >= fourCutoff && Number.isFinite(price) && price > 0)
+        fourPointMap.set(time, {time, price});
+    }
+    const fourPoints = [...fourPointMap.values()].sort((a,b) => a.time-b.time);
+    try { localStorage.setItem(fourHourKey, JSON.stringify(fourPoints.slice(-12000))); } catch (_) {}
     const fourFirst = fourPoints.length ? Number(fourPoints[0].price) : NaN;
     const fourLast = fourPoints.length ? Number(fourPoints[fourPoints.length-1].price) : NaN;
     const fourPct = Number.isFinite(fourFirst) && fourFirst > 0 && Number.isFinite(fourLast) ? (fourLast-fourFirst)/fourFirst*100 : null;
