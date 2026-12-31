@@ -284,16 +284,16 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
   </div>
   <div class="subtitle" id="quickActivity" style="margin-top:12px">Waiting for live bot activity…</div>
   <div class="quick-tile" style="margin-top:14px">
-    <div class="label">Groq · autonomous paper trader</div>
-    <div class="value yellow" id="groqState">Checking Groq…</div>
-    <div class="subtitle" id="groqForecast" style="margin-top:7px">Checking API configuration and latest forecast…</div>
-    <div class="subtitle" id="groqScore" style="margin-top:7px">Accuracy: -- · Settled forecasts: 0</div>
-    <div class="subtitle" id="groqHealth" style="margin-top:7px">Status details will appear here.</div>
+    <div class="label">Atlas · local autonomous decision engine</div>
+    <div class="value yellow" id="atlasState">Starting local engine…</div>
+    <div class="subtitle" id="atlasForecast" style="margin-top:7px">Building a fresh XRP/Kalshi model snapshot…</div>
+    <div class="subtitle" id="atlasScore" style="margin-top:7px">Resolved forecasts: 0 · Accuracy: --</div>
+    <div class="subtitle" id="atlasHealth" style="margin-top:7px">Local model · no external AI provider · paper-only.</div>
   </div>
   <div class="quick-tile" style="margin-top:14px">
     <div class="label">Live system diagnostics · read-only</div>
     <div class="value yellow" id="diagnosticOverall">Checking system health…</div>
-    <div class="subtitle" id="diagnosticSummary" style="margin-top:7px">Verifying tick freshness, market strike, orderbook integrity, paper engine and AI feed.</div>
+    <div class="subtitle" id="diagnosticSummary" style="margin-top:7px">Verifying tick freshness, market strike, orderbook integrity, paper engine and local Atlas engine.</div>
     <div id="diagnosticChecks" style="margin-top:10px"></div>
     <div class="subtitle" style="margin-top:8px">Health checks are monitoring signals, not proof of profitability. Paper-only.</div>
   </div>
@@ -1237,18 +1237,17 @@ async function updateQuickPanel() {
   };
   let dashboardPhase = "fetching APIs";
   try {
-    const [status, stats, bot, groq, groqStats, shadow, bookHealth, recovery, diagnostics] = await Promise.all([
+    const [status, stats, bot, atlas, shadow, bookHealth, recovery, diagnostics] = await Promise.all([
       safeJson("/api/status", latestFeedData || {connected:false}),
       safeJson("/api/paper-stats", {total:0,pending:0,winRate:null,grossPnl:0,daily:[],feeNote:"Stats API unavailable"}),
       safeJson("/api/paper-status", {enabled:false,historyPoints:0,bookTrusted:false,entries:0,lastSignal:"Paper status API unavailable"}),
-      safeJson("/api/groq-status", {configured:false,status:"Groq status API unavailable"}),
-      safeJson("/api/groq-stats", {resolved:0,pending:0,callsToday:0,dailyCallCap:0}),
+      safeJson("/api/atlas-status", {status:"Local Atlas engine API unavailable",direction:"NEUTRAL",forecastCount:0,resolvedForecasts:0}),
       safeJson("/api/shadow-models", {total:0,resolved:0,brierScore:null,accuracy:null,note:"Shadow model API unavailable"}),
       safeJson("/api/orderbook-health", null),
       safeJson("/api/orderbook-recovery", null),
       safeJson("/api/diagnostics", null)
     ]);
-    const apiErrors = [status,stats,bot,groq,groqStats,shadow,bookHealth,recovery,diagnostics]
+    const apiErrors = [status,stats,bot,atlas,shadow,bookHealth,recovery,diagnostics]
       .filter(x => x && x._apiError).map(x => x._apiError);
     if (apiErrors.length) $("quickActivity").textContent = "Some panels using safe fallback · " + apiErrors.join(" | ");
 
@@ -1298,18 +1297,18 @@ async function updateQuickPanel() {
     const recoveryLabel = recovery && recovery.stats ? " · crosses " + (recovery.stats.crossEvents || 0) + " · recovered " + (recovery.stats.recoveredEvents || 0) + " · gaps " + (recovery.stats.sequenceGaps || 0) : "";
     $("quickFeed").textContent = (status.connected ? "Kalshi connected" : "Kalshi disconnected") + " · " + bookLabel + recoveryLabel;
     $("quickActivity").textContent = (bot.lastSignal || "Waiting for signal") + " · feed " + (age === null ? "unknown" : age + "s old") + " · ticker " + (bot.ticker || status.marketTicker || "not selected");
-    dashboardPhase = "Groq model panel";
-    const gf = groq.latestForecast;
-    const groqStatusText = groq.status || (groq.configured ? "Configured · waiting for first decision" : "API key required");
-    const groqDecisionRecorded = groqStatusText === "Decision recorded";
-    $("groqState").textContent = !groq.configured ? "API KEY MISSING" : groqStatusText.toUpperCase();
-    $("groqState").className = "value " + (groqDecisionRecorded ? "green" : "yellow");
-    $("groqForecast").textContent = gf
-      ? gf.direction + " · YES " + Number(gf.yesProbability).toFixed(1) + "% · confidence " + gf.confidence + "% · " + (gf.result ? "settled " + gf.result.toUpperCase() : "awaiting settlement") + " · " + (gf.rationale || "No rationale") + " · " + (gf.tradeStatus || "No trade status")
-      : (groq.lastError ? "Last error: " + groq.lastError : "Waiting for a valid live XRP snapshot, trusted orderbook and GROQ_API_KEY.");
-    $("groqScore").textContent = "Directional accuracy: " + (groqStats.accuracy == null ? "--" : Number(groqStats.accuracy).toFixed(1) + "%") +
-      " · Settled: " + groqStats.resolved + " · Pending: " + groqStats.pending +
-      " · Calls today: " + groqStats.callsToday + "/" + groqStats.dailyCallCap;
+    dashboardPhase = "Atlas local decision engine";
+    const af = atlas.latestForecast;
+    const atlasReady = !!atlas.lastEvaluatedAt && !String(atlas.status || "").includes("unavailable");
+    $("atlasState").textContent = atlasReady ? String(atlas.direction || "NEUTRAL") + " · " + String(atlas.status || "watching").toUpperCase() : "LOCAL ENGINE WAITING";
+    $("atlasState").className = "value " + (atlasReady && atlas.direction !== "NEUTRAL" ? "green" : "yellow");
+    $("atlasForecast").textContent = af
+      ? "YES score " + Number(af.yesProbability).toFixed(1) + "% · " +
+        (Number.isFinite(Number(atlas.edgePts)) ? "challenger edge " + Number(atlas.edgePts).toFixed(1) + " pts · " : "") +
+        (atlas.reason || af.warning || "Local model snapshot") + " · " + (af.result ? "settled " + af.result.toUpperCase() : "awaiting official settlement")
+      : (atlas.reason || "Waiting for fresh local XRP/Kalshi model inputs.");
+    $("atlasScore").textContent = "Directional accuracy: " + (atlas.directionalAccuracy == null ? "--" : Number(atlas.directionalAccuracy).toFixed(1) + "%") +
+      " · Resolved: " + (atlas.resolvedForecasts || 0) + " · Forecasts: " + (atlas.forecastCount || 0);
     dashboardPhase = "shadow model lab";
     const sm = shadow.latest || null;
     const shadowSide = sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL";
@@ -1349,17 +1348,15 @@ async function updateQuickPanel() {
       " · Brier: " + (shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(4)) +
       " · Directional accuracy: " + (shadow.accuracy == null ? "--" : Number(shadow.accuracy).toFixed(1) + "%");
     $("shadowModelWarning").textContent = (sm && sm.warmup ? "PROVISIONAL · 30s warm-up score; full 90s baseline still building. " : "") + (shadow.note || "Research only; no paper entries are generated from these forecasts.");
-    $("groqHealth").textContent = "Model: " + (groq.model || groqStats.model || "not reported") +
-      " · Last success: " + (groq.lastSuccessAt ? new Date(groq.lastSuccessAt).toLocaleTimeString() : "none yet") +
-      " · Last attempt: " + (groq.lastAttemptAt ? new Date(groq.lastAttemptAt).toLocaleTimeString() : "not attempted") +
-      (groq.lastError ? " · Error: " + groq.lastError : "") +
-      (groq.retryAfter ? " · Retry after " + new Date(groq.retryAfter).toLocaleTimeString() : "");
+    $("atlasHealth").textContent = "Provider: local · Model: " + (atlas.modelVersion || "warming up") +
+      " · Last evaluation: " + (atlas.lastEvaluatedAt ? new Date(atlas.lastEvaluatedAt).toLocaleTimeString() : "not yet") +
+      " · " + (atlas.paperOnly ? "paper-only" : "mode unknown") + " · no external AI calls.";
   } catch (error) {
     const msg = "Dashboard stopped at " + dashboardPhase + ": " + (error && error.message ? error.message : "request failed") + " · retrying";
-    ["quickBot","diagnosticOverall","groqState","shadowModelDirection"].forEach(id => { const el=$(id); if(el) el.textContent="API retrying"; });
+    ["quickBot","diagnosticOverall","atlasState","shadowModelDirection"].forEach(id => { const el=$(id); if(el) el.textContent="API retrying"; });
     $("quickActivity").textContent = msg;
     $("diagnosticSummary").textContent = msg;
-    $("groqForecast").textContent = msg;
+    $("atlasForecast").textContent = msg;
     $("shadowModelWarning").textContent = msg;
   } finally {
     quickPanelUpdateInFlight = false;
