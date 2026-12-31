@@ -1765,9 +1765,55 @@ setInterval(settlePaperTrades, 15000);
 
 connect();
 
-// Shadow model engine independently checks its readiness and scores new benchmark
-// buckets continuously. It never submits trades or relaxes orderbook safety gates.
+// Shadow has its own clocked sampler instead of relying on websocket callback cadence.
+// The websocket handler updates latest.cfPrice; this timer builds a continuous local
+// history from that latest value, provided the benchmark source timestamp is fresh.
+// This separates sample accumulation from feed message frequency and market-book events.
+function sampleShadowHistory() {
+  const price = Number(latest.cfPrice);
+  const sourceTimestamp = Number(latest.cfTimestamp);
+  const now = Date.now();
+  const age = sourceTimestamp > 0 ? now - sourceTimestamp : Infinity;
+  if (!(price > 0) || !Number.isFinite(sourceTimestamp) || age < -30000 || age > 30000) {
+    shadowEngineStatus.lastSamplerAt = new Date(now).toISOString();
+    shadowEngineStatus.samplerStatus = "blocked_stale_or_missing_benchmark";
+    return;
+  }
+  const last = shadowHistory[shadowHistory.length - 1];
+  if (!last || now - Number(last.time) >= 1000) {
+    shadowHistory.push({ time: now, price });
+    while (shadowHistory.length && now - Number(shadowHistory[0].time) > 14400000) shadowHistory.shift();
+    saveShadowXrpHistory();
+  }
+  shadowEngineStatus.lastSamplerAt = new Date(now).toISOString();
+  shadowEngineStatus.samplerStatus = "sampling";
+  shadowEngineStatus.samplerDiagnostics = {
+    count: shadowHistory.length,
+    oldestAgeMs: shadowHistory.length ? now - Number(shadowHistory[0].time) : null,
+    newestAgeMs: shadowHistory.length ? now - Number(shadowHistory[shadowHistory.length - 1].time) : null,
+    sourceTickAgeMs: Math.round(age),
+    latestPrice: price
+  };
+}
+app.get("/api/shadow-diagnostics", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({
+    state: shadowEngineStatus.state, reason: shadowEngineStatus.reason,
+    lastAttemptAt: shadowEngineStatus.lastAttemptAt,
+    lastForecastAt: shadowEngineStatus.lastForecastAt,
+    samplerStatus: shadowEngineStatus.samplerStatus,
+    lastSamplerAt: shadowEngineStatus.lastSamplerAt,
+    samplerDiagnostics: shadowEngineStatus.samplerDiagnostics || null,
+    forecastDiagnostics: shadowEngineStatus.diagnostics || null,
+    forecast: shadowEngineStatus.latestForecast || shadowJournal.predictions[shadowJournal.predictions.length - 1] || null,
+    paperOnly: true, researchOnly: true
+  });
+}
+// Run immediately and every second, independently of the websocket tick callback.
+// Forecast evaluation remains on its own cadence and on fresh feed updates.
+sampleShadowHistory();
 evaluateShadowModels();
+setInterval(sampleShadowHistory, 1000);
 setInterval(evaluateShadowModels, shadowEngineStatus.intervalMs);
 
 // Feed watchdog: a socket can stay OPEN while benchmark messages stop arriving.
