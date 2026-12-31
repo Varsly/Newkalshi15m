@@ -49,3 +49,21 @@ test("reversal confirmation fails closed until real spot MFI is ready and aligne
   assert.ok(result.reversal.score < 70);
   assert.match(result.reversal.reasons.join(" "), /MFI confirmation/);
 });
+
+test("pullback confirmation also requires fresh aligned spot MFI", () => {
+  const now = 1_800_000_000_000;
+  const history = Array.from({ length: 240 }, (_, i) => {
+    let price = 0.60 + Math.min(i, 224) * 0.00003;
+    if (i >= 225 && i <= 230) price = 0.60672 - (i - 224) * 0.0000167;
+    if (i >= 231 && i <= 237) price = 0.60662;
+    if (i === 238) price = 0.60664;
+    if (i === 239) price = 0.60666;
+    return { time: now - (239 - i) * 1000, price };
+  });
+  const warming = buildPulseScalpSnapshot(history, now, null, null, history[239].price);
+  const ready = buildPulseScalpSnapshot(history, now, null, null, history[239].price,
+    { status: "LIVE", tradeAgeMs: 500, timeframes: { "15s": { ready: true, value: 60 } } });
+  assert.equal(warming.pullback.side, "UP");
+  assert.ok(warming.pullback.score < 70);
+  assert.equal(ready.pullback.state, "TRIGGERED");
+});
