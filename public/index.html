@@ -267,6 +267,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
 .cvd-grid em{font-size:10px;overflow-wrap:anywhere}
 @media(max-width:420px){.cvd-grid{gap:5px}.cvd-grid>div{padding:8px}.cvd-grid strong{font-size:16px}}
 
+.cvd-histogram{display:grid;gap:8px;margin-top:13px}.cvd-hist-row{display:grid;grid-template-columns:27px minmax(0,1fr) 66px;align-items:center;gap:8px;font-size:10px;color:#91a3bd}.cvd-hist-row>b{text-align:right;color:#dce8f7;font-size:11px;font-variant-numeric:tabular-nums}.cvd-track{height:12px;position:relative;border-radius:4px;background:#172437;overflow:hidden}.cvd-track:after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:#91a3bd70}.cvd-bar{position:absolute;top:2px;height:8px;width:0;transition:width .25s ease}.cvd-bar.positive{left:50%;background:#36e0a1;border-radius:0 3px 3px 0}.cvd-bar.negative{right:50%;background:#ff6c79;border-radius:3px 0 0 3px}@media(max-width:420px){.cvd-hist-row{grid-template-columns:24px minmax(0,1fr) 58px;gap:6px}.cvd-hist-row>b{font-size:10px}}
 </style>
 </head>
 
@@ -315,17 +316,19 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="quick-tile"><div class="label">Kalshi / orderbook</div><div class="value yellow" id="quickFeed">Checking…</div></div>
   </div>
   <div class="subtitle" id="quickActivity" style="margin-top:12px">Waiting for live bot activity…</div>
-  <div class="quick-tile" id="cvdPanel" style="margin-top:10px;padding:10px 12px">
+  <div class="quick-tile" id="cvdPanel" style="margin-top:10px;padding:12px 14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-      <div><div class="label">CVD · 1 MIN</div><div class="subtitle" style="font-size:10px">Kalshi contract flow · UP / DOWN</div></div>
-      <div style="display:flex;align-items:baseline;gap:8px">
-        <strong id="cvdCompactValue" style="font-size:21px;font-variant-numeric:tabular-nums">--</strong>
-        <strong id="cvdCompactSide" class="value yellow" style="font-size:16px">WAIT</strong>
-      </div>
+      <div><div class="label">CVD · FLOW HISTOGRAM</div><div class="subtitle" style="font-size:10px">Kalshi contract taker flow · UP (+) / DOWN (−)</div></div>
+      <strong id="cvdCompactSide" class="value yellow" style="font-size:15px;margin:0">WAIT</strong>
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:5px">
+    <div class="cvd-histogram" aria-label="Signed CVD histogram">
+      <div class="cvd-hist-row"><span>15s</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar15"></div><div class="cvd-bar negative" id="cvdBar15Neg"></div></div><b id="cvdVal15">--</b></div>
+      <div class="cvd-hist-row"><span>1m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar1m"></div><div class="cvd-bar negative" id="cvdBar1mNeg"></div></div><b id="cvdVal1m">--</b></div>
+      <div class="cvd-hist-row"><span>5m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar5m"></div><div class="cvd-bar negative" id="cvdBar5mNeg"></div></div><b id="cvdVal5m">--</b></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:7px">
       <span id="cvdStatus" class="subtitle">Waiting for prints</span>
-      <span id="cvdCompactMeta" class="subtitle">0 trades · signed contracts</span>
+      <span id="cvdCompactMeta" class="subtitle">0 prints · signed contracts</span>
     </div>
   </div>
   <div class="quick-tile" id="entrySummary" style="margin-top:10px;padding:14px">
@@ -2022,21 +2025,29 @@ async function refreshCvdPanel(){
  try{
   const r=await fetch("/api/cvd?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(5000)});
   if(!r.ok)throw new Error("HTTP "+r.status);
-  const p=await r.json();
+  const p=await r.json(), windows=p.windows||{};
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
-  const x=(p.windows||{})["1m"]||{},delta=Number(x.deltaContracts),trades=Number(x.trades||0);
-  const enough=Number.isFinite(delta)&&trades>=1;
-  const side=!enough?"WAIT":delta>0?"UP":delta<0?"DOWN":"FLAT";
-  const sign=enough&&delta>0?"+":"";
-  set("cvdCompactValue",enough?sign+delta.toFixed(2):"--");
+  const rows=[["15s", "15"],["1m","1m"],["5m","5m"]];
+  const vals=rows.map(([key])=>{const w=windows[key]||{};const n=Number(w.deltaContracts);return Number.isFinite(n)&&Number(w.trades||0)>0?n:0;});
+  const max=Math.max(1,...vals.map(Math.abs));
+  rows.forEach(([key,suffix],i)=>{
+    const w=windows[key]||{},d=vals[i],has=Number(w.trades||0)>0&&Number.isFinite(Number(w.deltaContracts));
+    const width=has?Math.max(1,Math.abs(d)/max*48):0;
+    const pos=document.getElementById("cvdBar"+suffix),neg=document.getElementById("cvdBar"+suffix+"Neg");
+    if(pos)pos.style.width=(d>0?width:0)+"%";
+    if(neg)neg.style.width=(d<0?width:0)+"%";
+    set("cvdVal"+suffix,has?(d>0?"+":"")+d.toFixed(1):"--");
+  });
+  const one=windows["1m"]||{},delta=Number(one.deltaContracts),trades=Number(one.trades||0);
+  const side=trades<1||!Number.isFinite(delta)?"WAIT":delta>0?"UP":delta<0?"DOWN":"FLAT";
   set("cvdCompactSide",side);
   const sideEl=document.getElementById("cvdCompactSide");
   if(sideEl)sideEl.className="value "+(side==="UP"?"green":side==="DOWN"?"red":"yellow");
-  set("cvdCompactMeta",trades+" prints · "+(x.pressurePct==null?"--":(x.pressurePct>0?"+":"")+x.pressurePct+"% pressure"));
+  set("cvdCompactMeta",trades+" prints · 1m pressure "+(one.pressurePct==null?"--":(one.pressurePct>0?"+":"")+one.pressurePct+"%"));
   set("cvdStatus",p.status==="LIVE"?"LIVE":p.status==="QUIET"?"QUIET · LAST PRINT AGED":"WAITING FOR PRINTS");
   const status=document.getElementById("cvdStatus");
   if(status)status.className="subtitle "+(p.status==="LIVE"?"green":"yellow");
- }catch(e){const s=document.getElementById("cvdStatus");if(s){s.textContent="CVD FEED UNAVAILABLE";s.className="subtitle yellow";}}
+ }catch(e){const el=document.getElementById("cvdStatus");if(el){el.textContent="CVD FEED UNAVAILABLE";el.className="subtitle yellow";}}
  finally{cvdPollBusy=false;}
 }
 refreshCvdPanel();setInterval(refreshCvdPanel,2000);
