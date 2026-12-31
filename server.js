@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
+const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament } = require("./lib/model-lab-intelligence");
@@ -364,6 +365,73 @@ try {
     ).slice(-600));
   }
 } catch (error) { console.error("XRP history load failed:", error.message); }
+const PULSE_SCALP_FILE = path.join(__dirname, "data", "pulse-scalp-journal.json");
+let pulseScalpJournal = { predictions: [], updatedAt: null };
+try {
+  if (fs.existsSync(PULSE_SCALP_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(PULSE_SCALP_FILE, "utf8"));
+    if (saved && Array.isArray(saved.predictions)) pulseScalpJournal = saved;
+  }
+} catch (error) { console.error("Pulse scalp journal load failed:", error.message); }
+function savePulseScalpJournal() {
+  try {
+    pulseScalpJournal.updatedAt = new Date().toISOString();
+    pulseScalpJournal.predictions = pulseScalpJournal.predictions.slice(-5000);
+    fs.mkdirSync(path.dirname(PULSE_SCALP_FILE), { recursive: true });
+    const temp = PULSE_SCALP_FILE + ".tmp";
+    fs.writeFileSync(temp, JSON.stringify(pulseScalpJournal));
+    fs.renameSync(temp, PULSE_SCALP_FILE);
+  } catch (error) { console.error("Pulse scalp journal save failed:", error.message); }
+}
+function resolvePulseScalpOutcomes() {
+  let changed = false;
+  for (const row of pulseScalpJournal.predictions) {
+    const sampled = Date.parse(row.sampledAt || "");
+    if (!Number.isFinite(sampled) || !(Number(row.price) > 0)) continue;
+    row.outcomes = row.outcomes || {};
+    for (const horizon of [{ key: "15s", ms: 15000 }, { key: "60s", ms: 60000 }]) {
+      if (row.outcomes[horizon.key]) continue;
+      const future = paperHistory.find(point => Number(point.time) >= sampled + horizon.ms);
+      if (!future) continue;
+      const movePct = (Number(future.price) / Number(row.price) - 1) * 100;
+      const actual = Math.abs(movePct) < 0.008 ? "FLAT" : movePct > 0 ? "UP" : "DOWN";
+      row.outcomes[horizon.key] = { actual, returnPct: Number(movePct.toFixed(6)),
+        resolvedAt: new Date(Number(future.time)).toISOString(), futurePrice: Number(future.price) };
+      changed = true;
+    }
+  }
+  if (changed) savePulseScalpJournal();
+}
+function pulseScalpStats() {
+  const now = Date.now();
+  const snapshot = buildPulseScalpSnapshot(paperHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice);
+  const ticker = latest.marketTicker || null;
+  const last = pulseScalpJournal.predictions[pulseScalpJournal.predictions.length - 1];
+  if (snapshot.status === "LIVE" && (!last || last.ticker !== ticker || now - Date.parse(last.sampledAt) >= 15000)) {
+    pulseScalpJournal.predictions.push({ sampledAt: snapshot.sampledAt, ticker, price: snapshot.price,
+      trend: snapshot.trend, setup: snapshot.setup, setupSide: snapshot.setupSide,
+      direction15s: snapshot.horizons["15s"].direction, direction60s: snapshot.horizons["60s"].direction,
+      momentum15sPct: snapshot.momentum15sPct, momentum60sPct: snapshot.momentum60sPct });
+    savePulseScalpJournal();
+  }
+  resolvePulseScalpOutcomes();
+  const scorecard = {};
+  for (const horizon of ["15s", "60s"]) {
+    const rows = pulseScalpJournal.predictions.filter(row => row.outcomes && row.outcomes[horizon] &&
+      ["UP", "DOWN"].includes(row["direction" + horizon]));
+    const decisive = rows.filter(row => ["UP", "DOWN"].includes(row.outcomes[horizon].actual));
+    const correct = decisive.filter(row => row["direction" + horizon] === row.outcomes[horizon].actual).length;
+    scorecard[horizon] = { resolved: rows.length, decisive: decisive.length, correct,
+      accuracyPct: decisive.length ? Number((correct / decisive.length * 100).toFixed(1)) : null,
+      note: "Historical directional accuracy, not a probability forecast; flat outcomes excluded." };
+  }
+  return { snapshot, scorecard, journal: { total: pulseScalpJournal.predictions.length,
+    pending: pulseScalpJournal.predictions.filter(row => !row.outcomes || !row.outcomes["15s"] || !row.outcomes["60s"]).length,
+    updatedAt: pulseScalpJournal.updatedAt,
+    persistence: "Local service file; may reset if the hosting instance is replaced without persistent storage." },
+    paperOnly: true, note: "Scalp scores are heuristic setup-strength points, not calibrated win probabilities or trading instructions." };
+}
+
 function saveXrpHistory(force = false) {
   if (!force && Date.now() - lastHistorySaveAt < 5000) return;
   try {
@@ -1728,6 +1796,11 @@ app.get("/api/orderbook-recovery", (req, res) => {
 app.get("/api/orderbook-health", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ ...orderbookHealth, lastSnapshotRequestAt: lastSnapshotRequestAt ? new Date(lastSnapshotRequestAt).toISOString() : null, entriesBlocked: orderbookNeedsSnapshot });
+});
+
+app.get("/api/pulse-scalp", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(pulseScalpStats());
 });
 
 app.get("/api/shadow-models", (req, res) => {
