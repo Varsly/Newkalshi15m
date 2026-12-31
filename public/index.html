@@ -317,7 +317,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
   <div class="subtitle" id="quickActivity" style="margin-top:12px">Waiting for live bot activity…</div>
   <div class="quick-tile" id="cvdPanel" style="margin-top:10px;padding:10px 12px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-      <div><div class="label">CVD · 1 MIN</div><div class="subtitle" style="font-size:10px">Kalshi YES-contract flow</div></div>
+      <div><div class="label">CVD · 1 MIN</div><div class="subtitle" style="font-size:10px">Kalshi contract flow · UP / DOWN</div></div>
       <div style="display:flex;align-items:baseline;gap:8px">
         <strong id="cvdCompactValue" style="font-size:21px;font-variant-numeric:tabular-nums">--</strong>
         <strong id="cvdCompactSide" class="value yellow" style="font-size:16px">WAIT</strong>
@@ -2025,14 +2025,14 @@ async function refreshCvdPanel(){
   const p=await r.json();
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
   const x=(p.windows||{})["1m"]||{},delta=Number(x.deltaContracts),trades=Number(x.trades||0);
-  const enough=Number.isFinite(delta)&&trades>=3;
-  const side=!enough?"WAIT":delta>0?"YES":delta<0?"NO":"FLAT";
+  const enough=Number.isFinite(delta)&&trades>=1;
+  const side=!enough?"WAIT":delta>0?"UP":delta<0?"DOWN":"FLAT";
   const sign=enough&&delta>0?"+":"";
-  set("cvdCompactValue",enough?sign+delta.toFixed(0):"--");
+  set("cvdCompactValue",enough?sign+delta.toFixed(2):"--");
   set("cvdCompactSide",side);
   const sideEl=document.getElementById("cvdCompactSide");
-  if(sideEl)sideEl.className="value "+(side==="YES"?"green":side==="NO"?"red":"yellow");
-  set("cvdCompactMeta",trades+" trades · "+(x.pressurePct==null?"--":(x.pressurePct>0?"+":"")+x.pressurePct+"% pressure"));
+  if(sideEl)sideEl.className="value "+(side==="UP"?"green":side==="DOWN"?"red":"yellow");
+  set("cvdCompactMeta",trades+" prints · "+(x.pressurePct==null?"--":(x.pressurePct>0?"+":"")+x.pressurePct+"% pressure"));
   set("cvdStatus",p.status==="LIVE"?"LIVE":p.status==="QUIET"?"QUIET · LAST PRINT AGED":"WAITING FOR PRINTS");
   const status=document.getElementById("cvdStatus");
   if(status)status.className="subtitle "+(p.status==="LIVE"?"green":"yellow");
