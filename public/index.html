@@ -265,11 +265,11 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <span id="connection">Connecting</span>
   </div>
 </header>
-<div class="top-trend-card" id="fourHourTrend" style="margin:0 0 16px">
-    <div class="label">XRP DIRECTIONAL TREND · LAST 4 HOURS</div>
-    <div class="top-trend-row"><div id="fourHourDirection" class="top-trend-signal yellow">COLLECTING HISTORY</div><div id="fourHourChange" class="top-trend-strength">4H change --</div></div>
-    <div class="subtitle" id="fourHourEvidence">Direction reflects the net move across four hours of stored XRP benchmark prices, not a forecast.</div>
-    <div class="trend-meter"><div id="fourHourMeterFill"></div></div>
+<div class="top-trend-card" id="oneHourTrend" style="margin:0 0 16px">
+    <div class="label">XRP DIRECTIONAL TREND · LAST 1 HOUR</div>
+    <div class="top-trend-row"><div id="oneHourDirection" class="top-trend-signal yellow">COLLECTING HISTORY</div><div id="oneHourChange" class="top-trend-strength">1H change --</div></div>
+    <div class="subtitle" id="oneHourEvidence">Direction reflects the net move across one hour of stored XRP benchmark prices, not a forecast.</div>
+    <div class="trend-meter"><div id="oneHourMeterFill"></div></div>
   </div>
 <div class="card" id="quickPanel">
   <div class="label">Bot quick overview</div>
@@ -1319,9 +1319,9 @@ async function updateQuickPanel() {
           }
         } catch (_) {}
       }
-      const priorTimestamp = Number(quickPriceEl.dataset.lastValidTimestamp || 0);
-      if (Number.isFinite(quickPriceValue) && quickPriceValue > 0 &&
-          (!Number.isFinite(quickPriceTimestamp) || quickPriceTimestamp >= priorTimestamp)) {
+      // Accept a valid positive price even if timestamp metadata is missing,
+      // stale, malformed, or expressed in another unit. Timestamp is metadata.
+      if (Number.isFinite(quickPriceValue) && quickPriceValue > 0) {
         const formatted = money(quickPriceValue, 6);
         if (quickPriceEl.textContent !== formatted) quickPriceEl.textContent = formatted;
         quickPriceEl.dataset.lastValidPrice = String(quickPriceValue);
@@ -1332,7 +1332,7 @@ async function updateQuickPanel() {
         })); } catch (_) {}
         quickPriceEl.title = "Latest valid XRP benchmark snapshot";
       } else if (quickPriceEl.dataset.lastValidPrice) {
-        quickPriceEl.title = "Showing last valid XRP price; waiting for a newer valid tick";
+        quickPriceEl.title = "Showing last valid XRP price; waiting for next valid tick";
       } else {
         quickPriceEl.textContent = "Waiting for tick";
         quickPriceEl.title = "No valid XRP benchmark price received yet";
@@ -1362,39 +1362,39 @@ async function updateQuickPanel() {
       : (atlas.reason || "Waiting for fresh local XRP/Kalshi model inputs.");
     $("atlasScore").textContent = "Directional accuracy: " + (atlas.directionalAccuracy == null ? "--" : Number(atlas.directionalAccuracy).toFixed(1) + "%") +
       " · Resolved: " + (atlas.resolvedForecasts || 0) + " · Forecasts: " + (atlas.forecastCount || 0);
-    dashboardPhase = "four-hour directional trend";
-    const fourHour = await safeJson("/api/xrp-history?window=4h", {points:[],available:false});
+    dashboardPhase = "one-hour directional trend";
+    const oneHour = await safeJson("/api/xrp-history?window=1h", {points:[],available:false});
     // Persist a rolling client archive so trend history survives reloads and
     // Render free-instance restarts (which can erase server-local files).
-    const fourHourKey = "atlas_xrp_history_4h_v1";
-    const fourCutoff = Date.now() - 4 * 60 * 60 * 1000;
-    let savedFourPoints = [];
+    const oneHourKey = "atlas_xrp_history_1h_v1";
+    const oneCutoff = Date.now() - 60 * 60 * 1000;
+    let savedOnePoints = [];
     try {
-      const saved = JSON.parse(localStorage.getItem(fourHourKey) || "[]");
-      if (Array.isArray(saved)) savedFourPoints = saved.filter(p =>
-        Number.isFinite(Number(p.time)) && Number(p.time) >= fourCutoff &&
+      const saved = JSON.parse(localStorage.getItem(oneHourKey) || "[]");
+      if (Array.isArray(saved)) savedOnePoints = saved.filter(p =>
+        Number.isFinite(Number(p.time)) && Number(p.time) >= oneCutoff &&
         Number.isFinite(Number(p.price)) && Number(p.price) > 0
       );
     } catch (_) {}
-    const apiFourPoints = Array.isArray(fourHour.points) ? fourHour.points : [];
-    const fourPointMap = new Map();
-    for (const p of [...savedFourPoints, ...apiFourPoints]) {
+    const apiOnePoints = Array.isArray(oneHour.points) ? oneHour.points : [];
+    const onePointMap = new Map();
+    for (const p of [...savedOnePoints, ...apiOnePoints]) {
       const time = Number(p.time), price = Number(p.price);
-      if (Number.isFinite(time) && time >= fourCutoff && Number.isFinite(price) && price > 0)
-        fourPointMap.set(time, {time, price});
+      if (Number.isFinite(time) && time >= oneCutoff && Number.isFinite(price) && price > 0)
+        onePointMap.set(time, {time, price});
     }
-    const fourPoints = [...fourPointMap.values()].sort((a,b) => a.time-b.time);
-    try { localStorage.setItem(fourHourKey, JSON.stringify(fourPoints.slice(-12000))); } catch (_) {}
-    const fourFirst = fourPoints.length ? Number(fourPoints[0].price) : NaN;
-    const fourLast = fourPoints.length ? Number(fourPoints[fourPoints.length-1].price) : NaN;
-    const fourPct = Number.isFinite(fourFirst) && fourFirst > 0 && Number.isFinite(fourLast) ? (fourLast-fourFirst)/fourFirst*100 : null;
-    const fourDir = fourPct === null || fourPoints.length < 2 ? "COLLECTING HISTORY" : fourPct > 0.015 ? "UP ▲" : fourPct < -0.015 ? "DOWN ▼" : "SIDEWAYS";
-    $("fourHourDirection").textContent = fourDir;
-    $("fourHourDirection").className = "top-trend-signal " + (fourDir.startsWith("UP") ? "green" : fourDir.startsWith("DOWN") ? "red" : "yellow");
-    $("fourHourChange").textContent = fourPct === null ? "4H change --" : (fourPct >= 0 ? "+" : "") + fourPct.toFixed(3) + "% · " + fourPoints.length + " samples";
-    $("fourHourEvidence").textContent = fourPct === null ? "Building four-hour price history; this panel will show UP, DOWN, or SIDEWAYS once enough data is available." : "Start " + fourFirst.toFixed(6) + " → latest " + fourLast.toFixed(6) + " · " + (fourHour.available ? "4-hour benchmark history" : "available stored history");
-    $("fourHourMeterFill").style.width = fourPct === null ? "0%" : Math.min(100,Math.abs(fourPct)*120).toFixed(1) + "%";
-    $("fourHourMeterFill").style.background = fourDir.startsWith("UP") ? "#36e0a1" : fourDir.startsWith("DOWN") ? "#ff6c79" : "#ffc857";
+    const onePoints = [...onePointMap.values()].sort((a,b) => a.time-b.time);
+    try { localStorage.setItem(oneHourKey, JSON.stringify(onePoints.slice(-12000))); } catch (_) {}
+    const oneFirst = onePoints.length ? Number(onePoints[0].price) : NaN;
+    const oneLast = onePoints.length ? Number(onePoints[onePoints.length-1].price) : NaN;
+    const onePct = Number.isFinite(oneFirst) && oneFirst > 0 && Number.isFinite(oneLast) ? (oneLast-oneFirst)/oneFirst*100 : null;
+    const oneDir = onePct === null || onePoints.length < 2 ? "COLLECTING HISTORY" : onePct > 0.015 ? "UP ▲" : onePct < -0.015 ? "DOWN ▼" : "SIDEWAYS";
+    $("oneHourDirection").textContent = oneDir;
+    $("oneHourDirection").className = "top-trend-signal " + (oneDir.startsWith("UP") ? "green" : oneDir.startsWith("DOWN") ? "red" : "yellow");
+    $("oneHourChange").textContent = onePct === null ? "1H change --" : (onePct >= 0 ? "+" : "") + onePct.toFixed(3) + "% · " + onePoints.length + " samples";
+    $("oneHourEvidence").textContent = onePct === null ? "Building one-hour price history; this panel will show UP, DOWN, or SIDEWAYS once enough data is available." : "Start " + oneFirst.toFixed(6) + " → latest " + oneLast.toFixed(6) + " · " + (oneHour.available ? "1-hour benchmark history" : "available stored history");
+    $("oneHourMeterFill").style.width = onePct === null ? "0%" : Math.min(100,Math.abs(onePct)*120).toFixed(1) + "%";
+    $("oneHourMeterFill").style.background = oneDir.startsWith("UP") ? "#36e0a1" : oneDir.startsWith("DOWN") ? "#ff6c79" : "#ffc857";
     dashboardPhase = "shadow model lab";
     const regime = intelligence.regime || {};
     $("atlasRegime").textContent = regime.regime || "WARMING";
