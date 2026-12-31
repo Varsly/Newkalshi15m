@@ -332,6 +332,8 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
   <div class="label" style="margin-top:18px">Daily settled wins / losses · last 14 days</div>
   <div class="paper-chart" id="paperChart"><div class="muted">Waiting for settled trades</div></div>
   <div class="subtitle" id="paperNote" style="margin-top:10px">Waiting for paper-trading journal...</div>
+  <div class="label" style="margin-top:18px">Signal strength vs outcomes · settled / early exits</div>
+  <div id="signalOutcomeTracker" class="subtitle" style="margin-top:10px">Collecting completed paper-trade samples. No performance claims until sample sizes grow.</div>
   <div class="label" style="margin-top:18px">Recent paper trades</div>
   <div id="paperRecent" class="subtitle">No trades recorded yet.</div>
 </div>
@@ -1180,6 +1182,14 @@ async function updatePaperStats() {
           '</div><small>' + d.date.slice(5) + '</small></div>';
       }).join("");
     }
+    const outcomeBuckets = stats.signalOutcome || [];
+    $("signalOutcomeTracker").innerHTML = outcomeBuckets.length ? outcomeBuckets.map(b => {
+      const label = b.bucket === "weak" ? "Weak momentum" : b.bucket === "medium" ? "Medium momentum" : "Strong momentum";
+      const rate = b.winRate === null ? "Not enough data" : b.winRate.toFixed(1) + "% profitable";
+      const pnl = (Number(b.netPnl) >= 0 ? "+$" : "-$") + Math.abs(Number(b.netPnl || 0)).toFixed(2);
+      const color = Number(b.netPnl) > 0 ? "green" : Number(b.netPnl) < 0 ? "red" : "yellow";
+      return '<div class="paper-trade"><span>' + label + '<br><small>' + b.sample + ' completed · ' + b.wins + ' net wins · ' + rate + '</small></span><strong class="' + color + '">' + pnl + '</strong></div>';
+    }).join("") + '<small class="muted">Momentum bands use absolute 1-minute benchmark move at entry: weak &lt;0.005%, medium 0.005–0.02%, strong ≥0.02%. Historical sample only; not a calibrated probability.</small>' : "No completed trades with saved entry-signal data yet.";
     const trades = recent.trades || [];
     $("paperRecent").innerHTML = trades.length ? trades.slice(0, 8).map(t => {
       const status = t.status === "settled" ? (t.pnl > 0 ? "WIN" : "LOSS") :
