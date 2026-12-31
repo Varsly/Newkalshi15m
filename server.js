@@ -207,11 +207,9 @@ function evaluateShadowModels() {
     return;
   }
   const bucket = Math.floor(sampledAt / 30000);
-  if (shadowJournal.predictions.some(p => p.ticker === ticker && p.bucket === bucket)) {
-    shadowEngineStatus.state = "active";
-    shadowEngineStatus.reason = "Live loop running · latest benchmark bucket already scored; waiting for next fresh tick.";
-    return;
-  }
+  // Bucket dedupe applies to research journaling only. The live forecast must
+  // still refresh every evaluation with the newest spot, book and quote inputs.
+  const bucketAlreadyJournaled = shadowJournal.predictions.some(p => p.ticker === ticker && p.bucket === bucket);
   const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
   const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime)) ? (Date.parse(latest.marketCloseTime) - sampledAt) / 1000 : NaN;
   const historyOldestAt = shadowHistory.length ? Number(shadowHistory[0].time) : null;
@@ -246,28 +244,31 @@ function evaluateShadowModels() {
     forecast.direction = forecast.yesProbability >= 55 ? "UP" : forecast.yesProbability <= 45 ? "DOWN" : "NEUTRAL";
     forecast.warning = "XRP directional research proxy only: official Kalshi strike missing. Not a YES/NO contract forecast, not settlement-scored, untrained and uncalibrated.";
     shadowEngineStatus.latestForecast = { ticker, sampledAt: new Date(sampledAt).toISOString(), price: Number(latest.cfPrice), ...forecast };
+    shadowEngineStatus.lastForecastAt = new Date().toISOString();
     shadowEngineStatus.state = "active";
-    shadowEngineStatus.reason = "XRP directional-only research mode · official Kalshi strike missing; contract forecast disabled.";
+    shadowEngineStatus.reason = "XRP directional-only research mode · live forecast refreshed; official Kalshi strike missing, contract forecast disabled.";
     return;
   }
-  shadowEngineStatus.latestForecast = null;
   forecast.challenger = evaluateResearchChallenger({
     price: Number(latest.cfPrice), strike: Number(latest.strike),
     return1mPct: forecast.features.return1mPct, return3mPct: forecast.features.return3mPct,
     orderBookImbalance: forecast.features.orderBookImbalance,
     yesBid: latest.yesBid, yesAsk: latest.yesAsk, secondsLeft, bookTrusted
   });
-  const regimeSnapshot = classifyRegime(paperHistory, sampledAt);
-  shadowJournal.predictions.push({ ticker, bucket, sampledAt: new Date(sampledAt).toISOString(),
-    price: Number(latest.cfPrice), strike: Number(latest.strike), result: null,
-    regime: regimeSnapshot.regime,
-    ...forecast,
-    challengerScoreYes: forecast.challenger && forecast.challenger.scoreYes !== null && forecast.challenger.scoreYes !== undefined && Number.isFinite(Number(forecast.challenger.scoreYes)) ? Number(forecast.challenger.scoreYes) : null,
-    technicalScoreYes: forecast.technical && Number.isFinite(Number(forecast.technical.score)) ? Math.max(5,Math.min(95,50+Number(forecast.technical.score)*20)) : null });
-  saveShadowJournal();
-  shadowEngineStatus.state = "active";
+  shadowEngineStatus.latestForecast = { ticker, sampledAt: new Date(sampledAt).toISOString(), price: Number(latest.cfPrice), ...forecast };
   shadowEngineStatus.lastForecastAt = new Date().toISOString();
-  shadowEngineStatus.reason = "Forecast refreshed from current XRP benchmark and market snapshot; research-only. History " + shadowHistory.length + " samples.";
+  if (!bucketAlreadyJournaled) {
+    const regimeSnapshot = classifyRegime(paperHistory, sampledAt);
+    shadowJournal.predictions.push({ ticker, bucket, sampledAt: new Date(sampledAt).toISOString(),
+      price: Number(latest.cfPrice), strike: Number(latest.strike), result: null,
+      regime: regimeSnapshot.regime,
+      ...forecast,
+      challengerScoreYes: forecast.challenger && forecast.challenger.scoreYes !== null && forecast.challenger.scoreYes !== undefined && Number.isFinite(Number(forecast.challenger.scoreYes)) ? Number(forecast.challenger.scoreYes) : null,
+      technicalScoreYes: forecast.technical && Number.isFinite(Number(forecast.technical.score)) ? Math.max(5,Math.min(95,50+Number(forecast.technical.score)*20)) : null });
+    saveShadowJournal();
+  }
+  shadowEngineStatus.state = "active";
+  shadowEngineStatus.reason = "Live forecast refreshed · " + (bucketAlreadyJournaled ? "research bucket already journaled" : "new research bucket logged") + " · research-only. History " + shadowHistory.length + " samples.";
 }
 function shadowModelStats() {
   return { engine: { ...shadowEngineStatus }, ...scoreShadowForecasts(shadowJournal.predictions), modelVersion: "shadow-ensemble-v1",
