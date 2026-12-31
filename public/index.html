@@ -1622,6 +1622,35 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("pageshow", () => {
   update(); updateQuickPanel(); updatePaperStats(); analyzeMarket();
 });
+
+/* Dedicated Shadow refresh: isolate its UI from unrelated dashboard panel errors. */
+async function refreshShadowStandalone(){
+ const ids=["shadowLiveStatus","shadowModelDirection","shadowModelConfidence","shadowYesPercent","shadowNoPercent","shadowRingPercent","shadowModelRing"];
+ const el=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)])); if(ids.some(id=>!el[id]))return;
+ try{
+  const response=await fetch("/api/shadow-models?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(6000)});
+  if(!response.ok)throw new Error("API HTTP "+response.status);
+  const data=await response.json(),engine=data.engine||{},f=data.latest||null;
+  el.shadowLiveStatus.textContent="SHADOW "+String(engine.state||"UNKNOWN").toUpperCase();el.shadowLiveStatus.title=engine.reason||"";
+  if(!f||!Number.isFinite(Number(f.yesProbability))){
+   el.shadowModelDirection.textContent="WAITING —";el.shadowModelConfidence.textContent=engine.reason||"API latest forecast missing";
+   el.shadowYesPercent.textContent=el.shadowNoPercent.textContent=el.shadowRingPercent.textContent="--%";
+   const detail=document.getElementById("shadowModelForecast");if(detail)detail.textContent="API responded, but no valid latest forecast. Last forecast: "+(engine.lastForecastAt||"never");
+   return;
+  }
+  const p=Math.max(0,Math.min(100,Number(f.yesProbability))),q=100-p,directional=f.forecastMode==="xrp_direction_only";
+  const side=directional?(f.direction==="UP"?"UP":f.direction==="DOWN"?"DOWN":"NEUTRAL"):(f.direction==="YES"?"YES":f.direction==="NO"?"NO":"NEUTRAL");
+  el.shadowModelDirection.textContent=side+(side==="YES"||side==="UP"?" ▲":side==="NO"||side==="DOWN"?" ▼":" —");
+  el.shadowModelDirection.style.color=side==="YES"||side==="UP"?"#42d7aa":side==="NO"||side==="DOWN"?"#ff718c":"#ffc857";
+  el.shadowModelConfidence.textContent=(directional?"XRP directional proxy · ":"Model lean · ")+Math.max(p,q).toFixed(1)+"% score";
+  el.shadowYesPercent.textContent=p.toFixed(1)+"%";el.shadowNoPercent.textContent=q.toFixed(1)+"%";el.shadowRingPercent.textContent=Math.round(p)+"%";
+  el.shadowModelRing.style.background="conic-gradient(#35d6a2 "+p+"%, #23364b 0)";
+  const detail=document.getElementById("shadowModelForecast");if(detail)detail.textContent="Live forecast "+(f.sampledAt||engine.lastForecastAt||"timestamp n/a")+" · "+(f.componentsUsed||[]).join(", ");
+  const warning=document.getElementById("shadowModelWarning");if(warning)warning.textContent=(f.warning||"Research-only unvalidated forecast")+" · UI/API refreshed "+new Date().toLocaleTimeString();
+  if(typeof shadowProbabilityHistory!=="undefined"){const last=shadowProbabilityHistory.at(-1);if(last===undefined||Math.abs(last-p)>=.01){shadowProbabilityHistory.push(p);if(shadowProbabilityHistory.length>60)shadowProbabilityHistory.shift();}if(typeof drawShadowProbabilityChart==="function")drawShadowProbabilityChart();}
+ }catch(e){el.shadowLiveStatus.textContent="SHADOW API ERROR";el.shadowLiveStatus.title=String(e.message||e);el.shadowModelConfidence.textContent="Standalone Shadow poll failed: "+String(e.message||e).slice(0,100);}
+}
+refreshShadowStandalone();setInterval(refreshShadowStandalone,2500);
 </script>
 <!-- Removed duplicate standalone chart rescue. Main dashboard owns chart canvas and trend to prevent competing redraw/scale loops. -->
 </body>
