@@ -1811,7 +1811,7 @@ async function refreshTechnicalFusionPanel() {
     const relationEl = $("pulseScopeRelation");
     if (relationEl) relationEl.textContent = Number.isFinite(strike) && strike > 0 ? (livePrice >= strike ? "SPOT ABOVE STRIKE" : "SPOT BELOW STRIKE") + " · " + ((livePrice / strike - 1) * 100).toFixed(3) + "% from strike" : "No verified strike · YES/NO disabled";
     const callEl = $("pulseScopeCall");
-    if (callEl) { callEl.textContent = Number.isFinite(strike) && strike > 0 ? contractDirection + (Number.isFinite(yesProbability) ? " · YES " + yesProbability.toFixed(1) + "%" : "") : "WAITING FOR STRIKE"; callEl.className = "value " + (contractDirection === "YES" ? "green" : contractDirection === "NO" ? "red" : "yellow"); }
+    if (callEl) { callEl.textContent = Number.isFinite(strike) && strike > 0 ? (contractDirection === "NEUTRAL" ? "NEUTRAL" : contractDirection) + (Number.isFinite(yesProbability) ? " · " + yesProbability.toFixed(1) + "% score" : "") : "WAITING FOR STRIKE"; callEl.className = "value " + (contractDirection === "YES" ? "green" : contractDirection === "NO" ? "red" : "yellow"); }
     drawPulseScopeChart(tech.direction, strike);
     details.textContent = "History " + Number(tech.historySeconds || 0).toFixed(0) + "s / " +
       Number(tech.sampledSeconds || 0) + " 1s samples · EMA9/21 " +
