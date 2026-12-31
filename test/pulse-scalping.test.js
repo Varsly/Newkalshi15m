@@ -88,3 +88,20 @@ test("detects and reports a bullish fair value gap from closed 15-second candles
   assert.equal(fvg.state, "ACTIVE");
   assert.ok(fvg.upper > fvg.lower);
 });
+
+test("reports supply and demand zones from confirmed pivot-base displacement", () => {
+  const { detectZones } = require("../lib/supply-demand");
+  const candles = [
+    {time:1,open:101,high:102,low:100.5,close:101.5},
+    {time:2,open:101.5,high:102.2,low:100.8,close:101.8},
+    {time:3,open:101.8,high:102,low:100,close:100.4},
+    {time:4,open:100.4,high:103,low:100.3,close:102.8},
+    {time:5,open:102.8,high:104,low:102.5,close:103.8},
+    {time:6,open:103.8,high:105,low:103.5,close:104.8},
+    {time:7,open:104.8,high:105.1,low:104,close:104.5}
+  ];
+  const result = detectZones(candles, 104.5);
+  assert.ok(result.demand);
+  assert.equal(result.demand.side, "DEMAND");
+  assert.ok(result.demand.upper > result.demand.lower);
+});
