@@ -348,6 +348,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
         <div class="pulse-contract-side"><b>PULLBACK RADAR</b><strong id="pulsePullbackState">WARMING</strong><small id="pulsePullbackScore">--/100</small></div>
       </div>
       <div id="pulseScalpTrend" class="subtitle" style="margin-top:8px">Trend -- · RSI -- · sample age --</div>
+      <div id="pulseModelAlignment" class="subtitle" style="margin-top:5px">Pulse vs Shadow · waiting</div>
       <div id="pulseScalpHistory" class="subtitle" style="margin-top:5px">Historical scalp scorecard · warming</div>
       <div class="subtitle" style="margin-top:5px">Setup strength is a heuristic score, not a win probability. Historical results are paper research only; journal files may reset when the hosting instance is replaced.</div>
     </div>
@@ -1871,13 +1872,15 @@ async function refreshTechnicalFusionPanel() {
       scalpSet("pulseScalpSetup", setupText);
       if (setupEl) setupEl.className = "value " + (scalp.setupSide === "UP" ? "green" : scalp.setupSide === "DOWN" ? "red" : "yellow");
       scalpSet("pulseScalpScore", "Setup strength " + Number(scalp.setupScore || 0).toFixed(0) + "/100");
-      scalpSet("pulseScalpReason", scalp.reason || "Waiting for a confirmed setup.");
+      const reversal = scalp.reversal || {}, pullback = scalp.pullback || {};
+      const triggerReasons = [...(reversal.reasons || []), ...(pullback.reasons || [])];
+      scalpSet("pulseScalpReason", (scalp.reason || "Waiting for a confirmed setup.") +
+        (triggerReasons.length ? " · " + triggerReasons.join("; ") : ""));
       for (const [key, id] of [["15s","pulseScalp15s"],["60s","pulseScalp60s"],["3m","pulseScalp3m"]]) {
         const horizon = scalp.horizons && scalp.horizons[key] || {};
         scalpSet(id, sideLabel(horizon.direction));
         scalpSet(id.replace("pulseScalp","pulseScalp")+"Move", moveLabel(horizon.returnPct));
       }
-      const reversal = scalp.reversal || {}, pullback = scalp.pullback || {};
       scalpSet("pulseReversalState", reversal.state || "NONE");
       scalpSet("pulseReversalScore", Number(reversal.score || 0).toFixed(0) + "/100" + (reversal.side ? " · " + reversal.side : ""));
       scalpSet("pulsePullbackState", pullback.state || "NONE");
@@ -1886,6 +1889,13 @@ async function refreshTechnicalFusionPanel() {
         (scalp.rsi14 == null ? "--" : Number(scalp.rsi14).toFixed(1)) + " · sample age " +
         (scalp.dataAgeMs == null ? "--" : Math.round(scalp.dataAgeMs) + "ms") +
         (scalp.invalidation != null ? " · invalidation reference $" + Number(scalp.invalidation).toFixed(5) : ""));
+      const shadowDirectional = forecast && forecast.xrpDirectional ? Number(forecast.xrpDirectional.heuristicProbability) : NaN;
+      const shadowSide = Number.isFinite(shadowDirectional) ? (shadowDirectional >= 55 ? "UP" : shadowDirectional <= 45 ? "DOWN" : "NEUTRAL") : "UNAVAILABLE";
+      const pulseSide = ["UP","DOWN"].includes(scalp.trend) ? scalp.trend : "NEUTRAL";
+      const alignment = pulseSide === "NEUTRAL" || shadowSide === "NEUTRAL" || shadowSide === "UNAVAILABLE"
+        ? "NO CLEAR AGREEMENT" : pulseSide === shadowSide ? "AGREE · " + pulseSide : "DIVERGE · PULSE " + pulseSide + " / SHADOW " + shadowSide;
+      scalpSet("pulseModelAlignment", "Pulse vs Shadow baseline · " + alignment +
+        (Number.isFinite(shadowDirectional) ? " · Shadow " + shadowDirectional.toFixed(1) + "%" : ""));
       const scorecard = scalpPayload && scalpPayload.scorecard || {};
       const fmtScore = key => { const x = scorecard[key] || {}; return x.decisive ? x.correct + "/" + x.decisive + " (" + x.accuracyPct + "%)" : "collecting outcomes"; };
       scalpSet("pulseScalpHistory", "Historical accuracy · 15s " + fmtScore("15s") + " · 60s " + fmtScore("60s") +
