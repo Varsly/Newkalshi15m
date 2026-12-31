@@ -13,6 +13,7 @@ const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
 const { buildPulseEdgeLab, buildSignalQuality, simulateMarkout } = require("./lib/pulse-edge-lab");
 const { buildEntryExit } = require("./lib/atlas-entry-exit");
+const { buildAtlasHealth } = require("./lib/atlas-health");
 const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament } = require("./lib/model-lab-intelligence");
@@ -1739,31 +1740,50 @@ app.get("/api/atlas-status", (req, res) => {
 evaluateAtlasDecision();
 setInterval(evaluateAtlasDecision, ATLAS_ENGINE_INTERVAL_MS);
 
-// Combined live-feed and paper-engine diagnostics. Read-only: this endpoint never changes trade state.
+// Detailed live-feed diagnostics. Read-only; never changes paper-trading state.
 app.get("/api/diagnostics", (req, res) => {
   res.set("Cache-Control", "no-store");
   const now = Date.now();
-  const tickAt = Number(latest.cfTimestamp || 0);
-  const tickAgeMs = tickAt > 0 ? now - tickAt : null;
-  const closeAt = Date.parse(latest.marketCloseTime || "");
-  const secondsToClose = Number.isFinite(closeAt) ? (closeAt - now) / 1000 : null;
-  const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
   const quoteValues = [latest.yesBid, latest.yesAsk, latest.noBid, latest.noAsk].map(Number);
-  const quotesValid = quoteValues.every(Number.isFinite) && quoteValues.every(v => v > 0 && v < 1) &&
-    Number(latest.yesBid) < Number(latest.yesAsk) && Number(latest.noBid) < Number(latest.noAsk);
-  const checks = [
-    { id: "websocket", label: "Kalshi websocket", status: latest.connected ? "ok" : "warning", detail: latest.connected ? "Connected" : "Disconnected / reconnecting" },
-    { id: "xrp_tick", label: "XRP benchmark freshness", status: tickAgeMs !== null && tickAgeMs >= -30000 && tickAgeMs <= 15000 ? "ok" : "warning", ageMs: tickAgeMs, detail: tickAgeMs === null ? "No valid tick received yet" : "Last valid tick " + Math.max(0, Math.round(tickAgeMs / 1000)) + "s ago" },
-    { id: "strike", label: "Market strike", status: Number(latest.strike) > 0 && latest.marketTicker ? "ok" : "warning", detail: latest.marketTicker ? latest.marketTicker + " · strike " + latest.strike : "No active contract strike" },
-    { id: "orderbook", label: "Orderbook integrity", status: bookTrusted && quotesValid ? "ok" : "blocked", detail: bookTrusted && quotesValid ? "Trusted synchronized quotes" : orderbookHealth.note || "Untrusted or invalid quotes" },
-    { id: "paper_engine", label: "Paper engine", status: paperStatus.enabled ? "ok" : "warning", detail: paperStatus.enabled ? "Enabled · simulated only" : "Disabled" },
-    { id: "atlas_engine", label: "Atlas local decision engine", status: atlasEngineState.lastEvaluatedAt ? "ok" : "waiting", detail: atlasEngineState.status }
-  ];
+  const quotesPresent = quoteValues.every(Number.isFinite) && quoteValues.every(v => v >= 0 && v < 1);
+  const quotesOrdered = quotesPresent && Number(latest.yesBid) < Number(latest.yesAsk) &&
+    Number(latest.noBid) < Number(latest.noAsk);
+  const health = buildAtlasHealth({
+    connected: latest.connected,
+    lastMessageAt: latest.lastMessage ? Date.parse(latest.lastMessage) : null,
+    tickAt: latest.cfTimestamp,
+    cf5hzSubscribed: cf5hzSid !== null,
+    cf1hzSubscribed: cf1hzSid !== null,
+    marketTicker: latest.marketTicker,
+    strike: latest.strike,
+    strikeAt: latest.strikeUpdatedAt,
+    orderbookSubscribed: orderbookSid !== null,
+    bookTrusted: !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync"),
+    orderbookStatus: orderbookHealth.status,
+    orderbookAt: lastTrustedBookAt,
+    orderbookNote: orderbookHealth.note,
+    yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk,
+    tradeSubscribed: tradeSid !== null
+  }, now);
+  const checks = health.checks.concat([
+    { id: "paper_engine", label: "Paper engine", status: paperStatus.enabled ? "ok" : "warning",
+      detail: paperStatus.enabled ? "Enabled · simulated only" : "Disabled" },
+    { id: "atlas_engine", label: "Atlas local decision engine", status: atlasEngineState.lastEvaluatedAt ? "ok" : "waiting",
+      detail: atlasEngineState.status }
+  ]);
   const blockers = checks.filter(x => x.status === "blocked").map(x => x.id);
   const warnings = checks.filter(x => x.status === "warning" || x.status === "waiting").map(x => x.id);
-  res.json({ at: new Date(now).toISOString(), overall: blockers.length ? "blocked" : warnings.length ? "degraded" : "healthy",
-    paperOnly: true, entriesAllowed: bookTrusted && quotesValid && tickAgeMs !== null && tickAgeMs <= 15000 && tickAgeMs >= -30000,
-    secondsToClose, checks, blockers, warnings });
+  const overall = blockers.length ? "blocked" : warnings.length ? "degraded" : "healthy";
+  const closeAt = Date.parse(latest.marketCloseTime || "");
+  res.json({ ...health, overall, checks, blockers, warnings,
+    entriesAllowed: blockers.length === 0 && Number.isFinite(closeAt) && closeAt - now > 0,
+    secondsToClose: Number.isFinite(closeAt) ? (closeAt - now) / 1000 : null,
+    indexDiagnostics: { ...indexDiagnostics },
+    orderbook: { ...orderbookHealth, entriesBlocked: orderbookNeedsSnapshot },
+    subscriptions: { cf5hz: cf5hzSid !== null, cf1hz: cf1hzSid !== null,
+      ticker: tickerSid !== null, orderbook: orderbookSid !== null, trade: tradeSid !== null },
+    paperOnly: true
+  });
 });
 
 // DASHBOARD STATUS ENDPOINT
