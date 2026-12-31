@@ -187,11 +187,31 @@ function evaluateShadowModels() {
   }
   const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
   const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime)) ? (Date.parse(latest.marketCloseTime) - sampledAt) / 1000 : NaN;
+  const historyOldestAt = shadowHistory.length ? Number(shadowHistory[0].time) : null;
+  const historyNewestAt = shadowHistory.length ? Number(shadowHistory[shadowHistory.length - 1].time) : null;
+  const baseline30 = historyOldestAt !== null && sampledAt - historyOldestAt >= 30000 &&
+    shadowHistory.some(p => Number(p.time) <= sampledAt - 30000);
+  const baseline90 = historyOldestAt !== null && sampledAt - historyOldestAt >= 90000 &&
+    shadowHistory.some(p => Number(p.time) <= sampledAt - 90000);
+  shadowEngineStatus.diagnostics = {
+    ticker, price: Number(latest.cfPrice), strike: Number(latest.strike) || null,
+    directionalOnly, tickAgeMs: Math.round(tickAgeMs), historyCount: shadowHistory.length,
+    oldestHistoryAgeMs: historyOldestAt === null ? null : Math.round(sampledAt - historyOldestAt),
+    newestSampleAgeMs: historyNewestAt === null ? null : Math.round(sampledAt - historyNewestAt),
+    has30sBaseline: baseline30, has90sBaseline: baseline90,
+    lastSampleAt: historyNewestAt === null ? null : new Date(historyNewestAt).toISOString()
+  };
   const forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted });
   if (!forecast) {
     shadowEngineStatus.state = "warming";
-    shadowEngineStatus.reason = "Live price present; Shadow history " + shadowHistory.length + " points; oldest " + (shadowHistory.length ? Math.round((sampledAt - Number(shadowHistory[0].time))/1000) + "s" : "none") + "; waiting for 30-second feature baseline.";
+    shadowEngineStatus.reason = !baseline30
+      ? "Waiting for a valid 30-second XRP price baseline · samples=" + shadowHistory.length + " · oldestAge=" + (historyOldestAt === null ? "none" : Math.round((sampledAt - historyOldestAt)/1000) + "s")
+      : "30-second baseline exists but forecast builder returned null; diagnostic timestamps/history included.";
     shadowEngineStatus.latestForecast = null;
+    if (!shadowEngineStatus.lastDiagnosticLogAt || Date.now() - shadowEngineStatus.lastDiagnosticLogAt > 60000) {
+      shadowEngineStatus.lastDiagnosticLogAt = Date.now();
+      console.warn("SHADOW WARMING DIAGNOSTIC:", JSON.stringify(shadowEngineStatus.diagnostics), "reason:", shadowEngineStatus.reason);
+    }
     return;
   }
   if (directionalOnly) {
