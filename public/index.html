@@ -1502,7 +1502,22 @@ async function updateQuickPanel() {
     $("shadowModelRing").style.background = "conic-gradient(#35d6a2 " + (yesPct || 0) + "%, #23364b 0)";
     $("shadowModelDirection").innerHTML = shadowSide + ' <span>' + (shadowSide === "YES" || shadowSide === "UP" ? "▲" : shadowSide === "NO" || shadowSide === "DOWN" ? "▼" : "—") + '</span>';
     $("shadowModelDirection").style.color = shadowSide === "YES" || shadowSide === "UP" ? "#42d7aa" : shadowSide === "NO" || shadowSide === "DOWN" ? "#ff718c" : "#ffc857";
-    $("shadowModelConfidence").textContent = shadowPercent === null ? "Awaiting signal confidence" : "Model lean · " + Math.max(shadowPercent, 100-shadowPercent).toFixed(1) + "% side score";
+    $("shadowModelConfidence").textContent = shadowPercent === null
+      ? (shadowEngine.reason || (shadowEngine.state === "active" ? "Forecast snapshot missing from API response" : "Awaiting model snapshot"))
+      : "Model lean · " + Math.max(shadowPercent, 100-shadowPercent).toFixed(1) + "% side score";
+    // Surface the exact server-side state when the forecast object is absent,
+    // rather than leaving a generic WAITING label that hides the true blocker.
+    if (!sm) {
+      const engineDiag = shadowEngine.diagnostics || {};
+      const diagText = engineDiag.historyCount !== undefined
+        ? " · samples " + engineDiag.historyCount + " · 30s baseline " + (engineDiag.has30sBaseline ? "ready" : "warming")
+        : "";
+      $("shadowModelForecast").textContent = (shadowEngine.reason || "No latest forecast snapshot returned") + diagText;
+      $("shadowModelWarning").textContent = "Research model state from server · no forecast probability available yet · paper trading unaffected.";
+    } else {
+      $("shadowModelForecast").textContent = "Live forecast · sampled " + (sm.sampledAt || "time unavailable") +
+        " · " + (sm.ticker || "ticker unavailable") + (sm.liveSmoothing ? " · adaptive display smoothing" : "");
+    }
     if (directionalMode) {
       $("shadowModelConfidence").textContent = "XRP price direction · not a Kalshi YES/NO contract probability";
       $("shadowModelForecast").textContent = "Price momentum · RSI · fast price action · MACD · no contract strike";
