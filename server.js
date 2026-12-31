@@ -149,17 +149,39 @@ function saveShadowJournal() {
     fs.renameSync(temp, SHADOW_FILE);
   } catch (error) { console.error("Shadow model journal save failed:", error.message); }
 }
+const shadowEngineStatus = {
+  state: "starting", lastAttemptAt: null, lastForecastAt: null,
+  reason: "Waiting for active market, strike and valid XRP benchmark data.",
+  intervalMs: 5000, paperOnly: true, researchOnly: true
+};
 function evaluateShadowModels() {
+  shadowEngineStatus.lastAttemptAt = new Date().toISOString();
   const ticker = latest.marketTicker;
-  if (!ticker || !Number.isFinite(Number(latest.cfPrice)) || !Number.isFinite(Number(latest.strike))) return;
+  const price = Number(latest.cfPrice), strike = Number(latest.strike);
+  if (!ticker) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "No active Kalshi XRP 15-minute ticker."; return; }
+  if (!(price > 0) || !(strike > 0)) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "Waiting for valid live XRP price and official strike."; return; }
   const sampledAt = Number(latest.cfTimestamp);
-  if (!Number.isFinite(sampledAt)) return;
+  if (!Number.isFinite(sampledAt)) { shadowEngineStatus.state = "waiting"; shadowEngineStatus.reason = "No timestamped benchmark tick received yet."; return; }
+  const tickAgeMs = Date.now() - sampledAt;
+  if (tickAgeMs < -30000 || tickAgeMs > 30000) {
+    shadowEngineStatus.state = "waiting";
+    shadowEngineStatus.reason = "XRP benchmark tick stale (" + Math.max(0, Math.round(tickAgeMs / 1000)) + "s); waiting for live feed.";
+    return;
+  }
   const bucket = Math.floor(sampledAt / 30000);
-  if (shadowJournal.predictions.some(p => p.ticker === ticker && p.bucket === bucket)) return;
+  if (shadowJournal.predictions.some(p => p.ticker === ticker && p.bucket === bucket)) {
+    shadowEngineStatus.state = "active";
+    shadowEngineStatus.reason = "Live loop running · latest benchmark bucket already scored; waiting for next fresh tick.";
+    return;
+  }
   const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
   const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime)) ? (Date.parse(latest.marketCloseTime) - sampledAt) / 1000 : NaN;
   const forecast = buildShadowForecast({ history: paperHistory, price: Number(latest.cfPrice), strike: Number(latest.strike), timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted });
-  if (!forecast) return;
+  if (!forecast) {
+    shadowEngineStatus.state = "warming";
+    shadowEngineStatus.reason = "Live inputs present, but model features are still warming up.";
+    return;
+  }
   forecast.challenger = evaluateResearchChallenger({
     price: Number(latest.cfPrice), strike: Number(latest.strike),
     return1mPct: forecast.features.return1mPct, return3mPct: forecast.features.return3mPct,
@@ -174,9 +196,12 @@ function evaluateShadowModels() {
     challengerScoreYes: forecast.challenger && forecast.challenger.scoreYes !== null && forecast.challenger.scoreYes !== undefined && Number.isFinite(Number(forecast.challenger.scoreYes)) ? Number(forecast.challenger.scoreYes) : null,
     technicalScoreYes: forecast.technical && Number.isFinite(Number(forecast.technical.score)) ? Math.max(5,Math.min(95,50+Number(forecast.technical.score)*20)) : null });
   saveShadowJournal();
+  shadowEngineStatus.state = "active";
+  shadowEngineStatus.lastForecastAt = new Date().toISOString();
+  shadowEngineStatus.reason = "Forecast refreshed from current XRP benchmark and market snapshot; research-only.";
 }
 function shadowModelStats() {
-  return { ...scoreShadowForecasts(shadowJournal.predictions), modelVersion: "shadow-ensemble-v1",
+  return { engine: { ...shadowEngineStatus }, ...scoreShadowForecasts(shadowJournal.predictions), modelVersion: "shadow-ensemble-v1",
     latest: shadowJournal.predictions[shadowJournal.predictions.length - 1] || null,
     note: "Research-only, untrained and uncalibrated model comparisons. No entries are generated from these forecasts." };
 }
@@ -1670,6 +1695,11 @@ setInterval(settlePaperTrades, 15000);
 // START KALSHI CONNECTION
 
 connect();
+
+// Shadow model engine independently checks its readiness and scores new benchmark
+// buckets continuously. It never submits trades or relaxes orderbook safety gates.
+evaluateShadowModels();
+setInterval(evaluateShadowModels, shadowEngineStatus.intervalMs);
 
 // Feed watchdog: a socket can stay OPEN while benchmark messages stop arriving.
 // Recycle stale sessions automatically so the dashboard doesn't sit in a false-live state.
