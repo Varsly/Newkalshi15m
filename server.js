@@ -240,7 +240,7 @@ function evaluateShadowModels() {
     has30sBaseline: baseline30, has90sBaseline: baseline90,
     lastSampleAt: historyNewestAt === null ? null : new Date(historyNewestAt).toISOString()
   };
-  const forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted });
+  let forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted });
   if (!forecast) {
     shadowEngineStatus.state = "warming";
     shadowEngineStatus.reason = !baseline30
