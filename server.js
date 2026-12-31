@@ -393,12 +393,12 @@ function savePredictionJournal() {
 }
 function predictionStats() {
   const resolved = predictionJournal.predictions.filter(p => p.result === "yes" || p.result === "no");
-  const correct = resolved.filter(p => p.side === p.result).length;
+  const decisive = resolved.filter(p => p.side === "yes" || p.side === "no");
+  const correct = decisive.filter(p => p.side === p.result).length;
   const brier = resolved.length ? resolved.reduce((sum, p) => {
     const prob = Math.max(0, Math.min(1, Number(p.yesProbability) / 100));
     return sum + Math.pow(prob - (p.result === "yes" ? 1 : 0), 2);
   }, 0) / resolved.length : null;
-  // Confidence tiers are scored against official settlement, not assumed to be true probabilities.
   const tiers = [
     { label: "50–59%", min: 50, max: 60 },
     { label: "60–69%", min: 60, max: 70 },
@@ -409,24 +409,28 @@ function predictionStats() {
       const confidence = Math.max(Number(p.yesProbability), 100 - Number(p.yesProbability));
       return confidence >= tier.min && confidence < tier.max;
     });
-    const wins = samples.filter(p => p.side === p.result).length;
-    return { label: tier.label, samples: samples.length, accuracy: samples.length ? wins / samples.length * 100 : null };
+    const directional = samples.filter(p => p.side === "yes" || p.side === "no");
+    const wins = directional.filter(p => p.side === p.result).length;
+    return { label: tier.label, samples: samples.length, decisiveSamples: directional.length,
+      accuracy: directional.length ? wins / directional.length * 100 : null };
   });
-  // Only expose a conservative empirical adjustment after a meaningful sample.
-  // Until then, keep the raw model unchanged; avoid "learning" from a handful of wins.
-  const eligible = resolved.length >= 30;
-  const adaptive = eligible ? tiers.map(t => {
-    const minSamples = 20;
-    return { ...t, eligible: t.samples >= minSamples,
-      suggestedConfidence: t.samples >= minSamples && t.accuracy !== null
-        ? Math.max(50, Math.min(85, 50 + (t.accuracy - 50) * 0.5)) : null };
-  }) : tiers.map(t => ({ ...t, eligible: false, suggestedConfidence: null }));
-  return { total: predictionJournal.predictions.length, resolved: resolved.length,
+  const eligible = resolved.length >= 100;
+  const adaptive = eligible ? tiers.map(t => ({
+    ...t, eligible: t.decisiveSamples >= 20,
+    suggestedConfidence: t.decisiveSamples >= 20 && t.accuracy !== null
+      ? Math.max(50, Math.min(85, 50 + (t.accuracy - 50) * 0.5)) : null
+  })) : tiers.map(t => ({ ...t, eligible: false, suggestedConfidence: null }));
+  const models = [...new Set(predictionJournal.predictions.map(p => p.model || "unknown"))];
+  return {
+    total: predictionJournal.predictions.length, resolved: resolved.length,
     pending: predictionJournal.predictions.filter(p => !p.result).length,
-    correct, directionalAccuracy: resolved.length ? correct / resolved.length * 100 : null,
+    decisiveResolved: decisive.length, correct,
+    directionalAccuracy: decisive.length ? correct / decisive.length * 100 : null,
     brierScore: brier, confidenceTiers: tiers, adaptiveCalibration: adaptive,
-    adaptiveReady: eligible,
-    note: "Historical outcomes can suggest conservative confidence adjustments only after 30 resolved samples overall and 20 per confidence tier. Not proof of edge; journal may be lost on Render free tier." };
+    adaptiveReady: eligible, models,
+    resolutionSource: "Kalshi official finalized market result",
+    note: "Brier score uses all official settlements; directional accuracy excludes neutral 45–55 scores. Calibration suggestions remain disabled until 100 official outcomes and 20 decisive samples per tier. Research only; no automatic model promotion. The current local-file journal may be lost when a Render instance is replaced."
+  };
 }
 
 let paperJournal = { trades: [], updatedAt: null };
@@ -1740,43 +1744,48 @@ app.get("/api/model-lab-intelligence", (req, res) => {
 });
 
 // Prediction snapshots are logged by the browser, then scored against Kalshi settlement.
+// Prediction snapshots are sourced server-side from Shadow's active strike-expiry forecast,
+// then resolved only against Kalshi's official finalized YES/NO result.
 app.post("/api/predictions", express.json({ limit: "32kb" }), (req, res) => {
-  const p = req.body || {};
-  const probability = Number(p.yesProbability);
-  const price = Number(p.price);
-  const strike = Number(p.strike);
-  const ticker = typeof p.ticker === "string" ? p.ticker.trim() : "";
-  const sampledAt = String(p.sampledAt || new Date().toISOString());
-  const sampledMs = Date.parse(sampledAt);
+  const requestedTicker = typeof req.body?.ticker === "string" ? req.body.ticker.trim() : "";
+  const forecast = shadowEngineStatus.latestForecast;
+  const ticker = String(forecast?.ticker || "");
+  const probability = Number(forecast?.yesProbability);
+  const price = Number(forecast?.price);
+  const strike = Number(latest.strike);
+  const sampledMs = Date.parse(forecast?.sampledAt || "");
+  const forecastAgeMs = Date.now() - sampledMs;
 
-  // Reject malformed/out-of-range samples instead of silently coercing them
-  // into the scorecard. The dashboard sends a timestamped live snapshot.
-  if (!ticker || ticker.length > 120 ||
+  // Never score the old browser-side experimental estimate or a forecast from another market.
+  if (!requestedTicker || requestedTicker !== latest.marketTicker ||
+      ticker !== latest.marketTicker ||
+      forecast?.forecastMode !== "strike_expiry_projection" ||
       !Number.isFinite(probability) || probability < 0 || probability > 100 ||
-      !Number.isFinite(price) || price <= 0 ||
-      !Number.isFinite(strike) || strike <= 0 ||
-      !Number.isFinite(sampledMs) ||
-      sampledMs > Date.now() + 5 * 60 * 1000 ||
-      sampledMs < Date.now() - 60 * 60 * 1000) {
-    return res.status(400).json({
-      error: "ticker, valid timestamp, probability 0-100, and positive price/strike required"
+      !(price > 0) || !(strike > 0) ||
+      !Number.isFinite(sampledMs) || forecastAgeMs < -30000 || forecastAgeMs > 45000 ||
+      !Number.isFinite(Date.parse(latest.marketCloseTime || ""))) {
+    return res.status(409).json({
+      error: "No fresh Shadow strike-expiry forecast for the active Kalshi contract; snapshot not recorded."
     });
   }
 
-  // Store at most one snapshot per ticker per 30-second bucket to prevent noisy duplicates.
   const bucket = Math.floor(sampledMs / 30000);
   const exists = predictionJournal.predictions.some(x => x.ticker === ticker && x.bucket === bucket);
   if (!exists) {
     predictionJournal.predictions.push({
       ticker, bucket, sampledAt: new Date(sampledMs).toISOString(),
+      expiryAt: latest.marketCloseTime,
       price, strike, yesProbability: probability,
-      side: probability >= 50 ? "yes" : "no",
-      model: "experimental-volatility-momentum-v1", result: null
+      side: probability >= 55 ? "yes" : probability <= 45 ? "no" : "neutral",
+      model: forecast.modelVersion || "shadow-expiry-projection-v2",
+      forecastMode: forecast.forecastMode,
+      expiryProjection: forecast.expiryProjection || null,
+      result: null, resultSource: null
     });
     predictionJournal.predictions = predictionJournal.predictions.slice(-5000);
     savePredictionJournal();
   }
-  res.json({ ok: true, recorded: !exists });
+  res.json({ ok: true, recorded: !exists, model: forecast.modelVersion, forecastMode: forecast.forecastMode });
 });
 app.get("/api/prediction-stats", (req, res) => {
   res.set("Cache-Control", "no-store");
