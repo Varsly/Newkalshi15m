@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const {extractDirectionalFeatures,trainLogistic,predictLogistic,scoreDirectional}=require("../lib/shadow-direction");
 function history(trend=1){
  const start=Date.now()-7200000,rows=[];
- for(let i=0;i<=7200;i++){const t=start+i*1000;const price=0.75*(1+trend*i*0.000002);rows.push({time:t,price});}
+ for(let i=0;i<=7200;i++){const t=start+i*1000;const price=0.75*(1+trend*i*0.000004);rows.push({time:t,price});}
  return rows;
 }
 test("direction features are bounded, finite, and independent of strike/book inputs",()=>{
