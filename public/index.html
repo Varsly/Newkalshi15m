@@ -312,7 +312,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="subtitle" style="margin-top:8px">Health checks are monitoring signals, not proof of profitability. Paper-only.</div>
   </div>
   <section class="quick-tile ai-lab" style="margin-top:14px">
-    <div class="ai-lab-head"><div><div class="label">AI MODEL LAB</div><div class="ai-lab-title">Shadow ensemble <span class="ai-live-dot"></span><span class="ai-live-label">LIVE SNAPSHOT</span></div></div><div class="ai-tag">RESEARCH</div></div>
+    <div class="ai-lab-head"><div><div class="label">AI MODEL LAB</div><div class="ai-lab-title">Shadow ensemble <span class="ai-live-dot"></span><span class="ai-live-label" id="shadowLiveStatus">SHADOW STARTING</span></div></div><div class="ai-tag">RESEARCH</div></div>
     <div class="ai-main-row"><div><div class="ai-direction-label">MODEL DIRECTION</div><div id="shadowModelDirection" class="ai-direction">WAITING <span>—</span></div><div id="shadowModelConfidence" class="ai-confidence">Awaiting model snapshot</div></div><div class="ai-ring" id="shadowModelRing"><div><strong id="shadowRingPercent">--</strong><small>YES SCORE</small></div></div></div>
     <div class="ai-prob-row"><div class="ai-prob yes"><div><b>YES</b><small>ABOVE STRIKE</small></div><strong id="shadowYesPercent">--%</strong></div><div class="ai-prob no"><div><b>NO</b><small>BELOW STRIKE</small></div><strong id="shadowNoPercent">--%</strong></div></div>
     <div class="ai-chart-panel"><div class="ai-chart-head"><span>PROBABILITY MOMENTUM</span><span id="shadowChartRange">Live · rolling model score</span></div><canvas id="shadowProbabilityChart" height="130" aria-label="AI model YES probability history"></canvas><div class="ai-chart-legend"><span><i class="ai-legend-line"></i>YES probability</span><span><i class="ai-legend-dash"></i>50% neutral</span></div></div>
@@ -1475,6 +1475,10 @@ async function updateQuickPanel() {
     const walkForwardEl = $("atlasWalkForward");
     if (walkForwardEl) walkForwardEl.textContent = walkForwardText;
     const sm = shadow.latest || null;
+    const shadowEngine = shadow.engine || {};
+    const shadowLiveStatus = $("shadowLiveStatus");
+    if (shadowLiveStatus) shadowLiveStatus.textContent = "SHADOW " + String(shadowEngine.state || "WAITING").toUpperCase();
+    if (shadowLiveStatus) shadowLiveStatus.title = shadowEngine.reason || "Shadow engine status unavailable";
     const shadowSide = sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL";
     const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
       ? (shadowSide === "NO" ? 100 - Number(sm.yesProbability) : Number(sm.yesProbability))
@@ -1512,7 +1516,7 @@ async function updateQuickPanel() {
     $("shadowModelScore").textContent = "Logged: " + shadow.total + " · Settled: " + shadow.resolved +
       " · Brier: " + (shadow.brierScore == null ? "--" : Number(shadow.brierScore).toFixed(4)) +
       " · Directional accuracy: " + (shadow.accuracy == null ? "--" : Number(shadow.accuracy).toFixed(1) + "%");
-    $("shadowModelWarning").textContent = (sm && sm.warmup ? "PROVISIONAL · 30s warm-up score; full 90s baseline still building. " : "") + (shadow.note || "Research only; no paper entries are generated from these forecasts.");
+    $("shadowModelWarning").textContent = (shadowEngine.reason ? shadowEngine.reason + " · " : "") + (sm && sm.warmup ? "PROVISIONAL · 30s warm-up score; full 90s baseline still building. " : "") + (shadow.note || "Research only; no paper entries are generated from these forecasts.");
     $("atlasHealth").textContent = "Provider: local · Model: " + (atlas.modelVersion || "warming up") +
       " · Last evaluation: " + (atlas.lastEvaluatedAt ? new Date(atlas.lastEvaluatedAt).toLocaleTimeString() : "not yet") +
       " · " + (atlas.paperOnly ? "paper-only" : "mode unknown") + " · no external AI calls.";
