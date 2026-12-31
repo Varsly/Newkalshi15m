@@ -51,3 +51,10 @@ test("thin CVD sample remains informational rather than a gate",()=>{
  assert.equal(r.flowContext.status,"NO DATA");
  assert.equal(r.contractCall,"PAPER YES WATCH");
 });
+
+test("reversal without a known 60s context stays on watch",()=>{
+ const r=buildEntryExit({...snap,horizons:{"15s":{direction:"UP"},"60s":{direction:"UNKNOWN"}}},market,forecast,1000);
+ assert.equal(r.action,"WATCH BUY XRP");
+ assert.equal(r.setupDetail.confirmation,"EARLY WATCH");
+ assert.equal(r.signalAgreement.confirmed,false);
+});
