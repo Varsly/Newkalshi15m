@@ -352,6 +352,14 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div id="pulseScalpHistory" class="subtitle" style="margin-top:5px">Historical scalp scorecard · warming</div>
       <div id="pulseReplaySummary" class="subtitle" style="margin-top:5px">REPLAY LAB · waiting for resolved samples</div>
       <div id="pulseReplaySetups" class="subtitle" style="margin-top:5px">Setup counts · collecting</div>
+      <div class="subtitle" style="margin-top:12px;font-weight:800;color:#a8c5e8">PULSE EDGE LAB · REVERSAL / PULLBACK</div>
+      <div id="pulseEdgeEvidence" class="subtitle" style="margin-top:5px">Collecting resolved signals · evidence first</div>
+      <div id="pulseEdge15" class="subtitle" style="margin-top:5px">15s · reversal -- | pullback --</div>
+      <div id="pulseEdge60" class="subtitle" style="margin-top:5px">60s · reversal -- | pullback --</div>
+      <div id="pulseQualityGate" class="value yellow" style="font-size:14px;margin-top:9px">QUALITY GATE · CHECKING</div>
+      <div id="pulseQualityChecks" class="subtitle" style="margin-top:4px">Orderbook trust, quote validity, fresh tick, confirmed setup and expiry buffer.</div>
+      <div id="pulseMarkoutSummary" class="subtitle" style="margin-top:8px">Paper scalp markout · waiting for resolved price paths</div>
+      <div id="pulseMarkoutCosts" class="subtitle" style="margin-top:4px">Simulation assumes stop/target and estimated round-trip costs; XRP markout only, not Kalshi fills.</div>
       <div class="subtitle" style="margin-top:5px">Setup strength is a heuristic score, not a win probability. Historical results are paper research only; journal files may reset when the hosting instance is replaced.</div>
     </div>
   </div>
@@ -1928,5 +1936,26 @@ refreshTechnicalFusionPanel();
 setInterval(refreshTechnicalFusionPanel, 3000);
 </script>
 <!-- Removed duplicate standalone chart rescue. Main dashboard owns chart canvas and trend to prevent competing redraw/scale loops. -->
+<script>
+let pulseEdgePollBusy=false;
+async function refreshPulseEdgeLab(){
+ if(pulseEdgePollBusy)return;pulseEdgePollBusy=true;
+ try{
+  const r=await fetch("/api/pulse-edge-lab?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(7000)});
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  const p=await r.json(),e=p.edgeLab||{},q=p.qualityGate||{},m=p.paperMarkout||{},h=e.horizons||{};
+  const fmt=x=>x&&x.accuracyPct!==null&&x.accuracyPct!==undefined?x.accuracyPct+"% ("+x.decisive+" decisive / "+x.signals+" signals)":"-- (warming)";
+  const a=document.getElementById("pulseEdgeEvidence");if(a)a.textContent=(e.status||"COLLECTING")+" · "+(e.recordedSignals||0)+" logged setup snapshots · minimum evidence "+(e.minimumEvidence||50);
+  const b=document.getElementById("pulseEdge15");if(b)b.textContent="15s · reversal "+fmt(h["15s"]&&h["15s"].reversal)+" | pullback "+fmt(h["15s"]&&h["15s"].pullback);
+  const d=document.getElementById("pulseEdge60");if(d)d.textContent="60s · reversal "+fmt(h["60s"]&&h["60s"].reversal)+" | pullback "+fmt(h["60s"]&&h["60s"].pullback);
+  const g=document.getElementById("pulseQualityGate");if(g){g.textContent="SIGNAL QUALITY · "+(q.status||"UNKNOWN");g.className="value "+(q.allowed?"green":"yellow");}
+  const qc=document.getElementById("pulseQualityChecks");if(qc)qc.textContent=(q.checks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · ");
+  const ms=document.getElementById("pulseMarkoutSummary");if(ms)ms.textContent="Paper markout · "+(m.trades||0)+" simulated setups · win rate "+(m.winRatePct===null||m.winRatePct===undefined?"--":m.winRatePct+"%")+" · mean net "+(m.meanNetPct===null||m.meanNetPct===undefined?"--":m.meanNetPct+"%")+" · total net "+(m.totalNetPct??"--")+"%";
+  const mc=document.getElementById("pulseMarkoutCosts");if(mc&&m.assumptions)mc.textContent="Assumed stop "+m.assumptions.stopPct+"% / target "+m.assumptions.targetPct+"% / round-trip cost "+m.assumptions.roundTripCostPct+"% · "+(m.status||"research");
+ }catch(err){const g=document.getElementById("pulseQualityGate");if(g)g.textContent="EDGE LAB · API UNAVAILABLE";const a=document.getElementById("pulseEdgeEvidence");if(a)a.textContent=err.message;}
+ finally{pulseEdgePollBusy=false;}
+}
+refreshPulseEdgeLab();setInterval(refreshPulseEdgeLab,15000);
+</script>
 </body>
 </html>
