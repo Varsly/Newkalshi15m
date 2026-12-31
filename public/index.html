@@ -1675,6 +1675,62 @@ async function refreshShadowStandalone(){
  }catch(e){el.shadowLiveStatus.textContent="SHADOW API ERROR";el.shadowLiveStatus.title=String(e.message||e);el.shadowModelConfidence.textContent="Standalone Shadow poll failed: "+String(e.message||e).slice(0,100);}
 }
 refreshShadowStandalone();setInterval(refreshShadowStandalone,2500);
+
+/* Independent technical-fusion heartbeat: this panel must not depend on the
+   large dashboard refresh succeeding. It reads the same research-only API. */
+let technicalFusionPollBusy = false;
+async function refreshTechnicalFusionPanel() {
+  if (technicalFusionPollBusy) return;
+  technicalFusionPollBusy = true;
+  try {
+    const response = await fetch("/api/shadow-models?technical_ts=" + Date.now(), {
+      cache: "no-store", signal: AbortSignal.timeout(6000)
+    });
+    if (!response.ok) throw new Error("Shadow API HTTP " + response.status);
+    const payload = await response.json();
+    const engine = payload && payload.engine || {};
+    const forecast = payload && payload.latest || null;
+    const tech = forecast && forecast.technical || null;
+    const summary = $("indicatorFusionSummary");
+    const details = $("indicatorFusionDetails");
+    if (!summary || !details) return;
+    if (!tech) {
+      const diag = engine.diagnostics || {};
+      const sampleText = diag.historyCount == null ? "" : " · samples " + diag.historyCount +
+        " · 30s baseline " + (diag.has30sBaseline ? "ready" : "warming") +
+        " · 90s baseline " + (diag.has90sBaseline ? "ready" : "warming");
+      summary.textContent = "SHADOW " + String(engine.state || "WAITING").toUpperCase() +
+        " · technical snapshot unavailable";
+      summary.className = "value yellow";
+      details.textContent = String(engine.reason || payload.note || "No technical forecast in /api/shadow-models") +
+        sampleText + (payload._apiError ? " · " + payload._apiError : "");
+      return;
+    }
+    const indicators = tech.indicators || {}, adaptive = tech.adaptive || {};
+    const n = value => value == null || !Number.isFinite(Number(value)) ? "--" : Number(value).toFixed(4);
+    summary.textContent = String(tech.direction || "NEUTRAL") + " · " +
+      Number(tech.strength || 0).toFixed(0) + "/100 strength · " +
+      String(tech.status || "status unavailable") + " · " +
+      Number(tech.agreement && tech.agreement.ratio || 0).toFixed(0) + "% group agreement";
+    summary.className = "value " + (tech.direction === "UP" ? "green" : tech.direction === "DOWN" ? "red" : "yellow");
+    details.textContent = "History " + Number(tech.historySeconds || 0).toFixed(0) + "s / " +
+      Number(tech.sampledSeconds || 0) + " 1s samples · EMA9/21 " +
+      (indicators.ema9 != null && indicators.ema21 != null ? (indicators.ema9 > indicators.ema21 ? "bullish" : "bearish") : "warming") +
+      " · RSI9/14 " + n(indicators.rsi9) + "/" + n(indicators.rsi14) +
+      " · MACD hist " + n(indicators.macdHistogram) +
+      " · ATR1m " + n(adaptive.atrPct) + "% · VWAP dev " + n(indicators.vwapDeviationPct) +
+      "% · ROC 15s/30s/1m/3m " + [indicators.return15sPct, indicators.return30sPct, indicators.return1mPct, indicators.return3mPct].map(n).join(" / ") +
+      " · research only; not connected to paper entries.";
+  } catch (error) {
+    const summary = $("indicatorFusionSummary"), details = $("indicatorFusionDetails");
+    if (summary) { summary.textContent = "TECHNICAL DATA FEED ERROR"; summary.className = "value yellow"; }
+    if (details) details.textContent = String(error && error.message || error);
+  } finally {
+    technicalFusionPollBusy = false;
+  }
+}
+refreshTechnicalFusionPanel();
+setInterval(refreshTechnicalFusionPanel, 3000);
 </script>
 <!-- Removed duplicate standalone chart rescue. Main dashboard owns chart canvas and trend to prevent competing redraw/scale loops. -->
 </body>
