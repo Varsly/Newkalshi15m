@@ -316,6 +316,9 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
       <div id="atlasRegimeReason" class="ai-disclaimer" style="margin-top:8px">Building valid price history…</div>
       <div class="label" style="margin-top:12px">MODEL TOURNAMENT · COMPONENTS</div>
       <div id="atlasTournament" class="ai-disclaimer" style="margin-top:7px">Waiting for officially settled forecast samples. Models are ranked only after 30 outcomes; no automatic promotion.</div>
+      <div class="label" style="margin-top:12px">CHAMPION vs CHALLENGER · WALK-FORWARD</div>
+      <div id="atlasChampionChallenger" class="ai-disclaimer" style="margin-top:7px">Collecting shared settled outcomes for both research models…</div>
+      <div id="atlasWalkForward" class="ai-disclaimer" style="margin-top:7px">Chronological holdout score appears after 20 resolved samples. No automatic promotion or weight changes.</div>
       <div class="ai-disclaimer" style="margin-top:8px">Research metrics only · component probabilities are not yet calibrated · market-implied is a benchmark, not independent alpha · paper-only.</div>
     </div>
   </section>
@@ -1332,6 +1335,20 @@ async function updateQuickPanel() {
     const ranked = tournament.ranked || [];
     const modelRows = Object.entries(tournament.models || {}).map(([name,m]) => name + ": " + (m.samples || 0) + " samples · " + (m.accuracy == null ? "--" : m.accuracy + "% acc") + " · " + (m.brier == null ? "--" : "Brier " + m.brier) + " · " + m.status);
     $("atlasTournament").textContent = (ranked.length ? "Current qualifying leader: " + ranked[0].name + " (score " + ranked[0].rankScore + "). " : "No qualifying leader yet; minimum 30 settled samples per model. ") + modelRows.join(" | ");
+    const comparison = intelligence.comparison || {};
+    const champion = comparison.champion || {}, challenger = comparison.challenger || {};
+    const metric = m => (m.brier == null ? "Brier --" : "Brier " + Number(m.brier).toFixed(4)) +
+      " · " + (m.directionalAccuracy == null ? "direction acc --" : Number(m.directionalAccuracy).toFixed(1) + "% direction acc") +
+      " · " + (m.samples || 0) + " settled";
+    $("atlasChampionChallenger").textContent = (comparison.verdict || "COLLECTING EVIDENCE") +
+      " | Champion: " + metric(champion) + " | Challenger: " + metric(challenger) +
+      " | Challenger − Champion Brier: " + (comparison.brierDeltaChallengerMinusChampion == null ? "--" : Number(comparison.brierDeltaChallengerMinusChampion).toFixed(4));
+    const wf = comparison.walkForward || {};
+    const wfC = wf.champion || {}, wfH = wf.challenger || {};
+    $("atlasWalkForward").textContent = "70/30 chronological holdout · Champion " + (wfC.status || "WARMING") +
+      " (" + (wfC.testCount || 0) + " later samples, Brier " + (wfC.testBrier == null ? "--" : Number(wfC.testBrier).toFixed(4)) +
+      ") · Challenger " + (wfH.status || "WARMING") + " (" + (wfH.testCount || 0) + " later samples, Brier " +
+      (wfH.testBrier == null ? "--" : Number(wfH.testBrier).toFixed(4)) + ") · promotion disabled";
     const sm = shadow.latest || null;
     const shadowSide = sm && sm.direction === "YES" ? "YES" : sm && sm.direction === "NO" ? "NO" : "NEUTRAL";
     const shadowPercent = sm && Number.isFinite(Number(sm.yesProbability))
