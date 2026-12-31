@@ -1,0 +1,20 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const html = fs.readFileSync(require("node:path").join(__dirname, "../public/terminal.html"), "utf8");
+test("Atlas terminal has the key live decision panels", () => {
+  for (const id of ["price","action","healthChecks","cvdDelta","divergence","paperTrades","accuracy","executionState"]) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+  assert.match(html, /\/api\/diagnostics/);
+  assert.match(html, /\/api\/atlas-entry-exit/);
+  assert.match(html, /\/api\/cvd/);
+  assert.match(html, /\/live/);
+});
+test("Atlas terminal inline browser JavaScript parses", () => {
+  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];
+  assert.equal(scripts.length, 1, "expected one inline application script");
+  assert.doesNotThrow(() => new vm.Script(scripts[0][1], { filename: "terminal-inline.js" }));
+});
