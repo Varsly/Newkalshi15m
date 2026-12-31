@@ -321,9 +321,6 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px">
       <div id="indicatorFusionSummary" class="value yellow">Warming technical samples…</div>
-    </div>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px">
-      <div id="indicatorFusionSummary" class="value yellow">Warming technical samples…</div>
       <div id="pulseScopeStrength" class="subtitle" style="white-space:nowrap">Strength --</div>
     </div>
     <div style="height:118px;width:100%;margin-top:10px;border-radius:9px;overflow:hidden;background:rgba(8,15,27,.72);border:1px solid rgba(148,163,184,.15)">
@@ -334,6 +331,26 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     </div>
     <div id="indicatorFusionDetails" class="subtitle" style="margin-top:9px">EMA 9/21 · RSI 9/14 · MACD · ATR · VWAP proxy · short-term returns · price-action patterns.</div>
     <div class="subtitle" style="margin-top:6px">PulseScope is an experimental indicator view, not a calibrated probability or trade instruction.</div>
+    <div class="quick-tile" id="pulseScalpPanel" style="margin-top:12px;padding:12px">
+      <div class="label">PULSE SCALP RADAR · REVERSALS &amp; PULLBACKS</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px">
+        <div id="pulseScalpSetup" class="value yellow">WAIT · WARMING DATA</div>
+        <div id="pulseScalpScore" class="subtitle">Setup strength --/100</div>
+      </div>
+      <div id="pulseScalpReason" class="subtitle" style="margin-top:5px">Collecting clean one-second XRP samples.</div>
+      <div class="grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:10px">
+        <div class="pulse-contract-side"><b>15 SECOND</b><strong id="pulseScalp15s">--</strong><small id="pulseScalp15sMove">--%</small></div>
+        <div class="pulse-contract-side"><b>60 SECOND</b><strong id="pulseScalp60s">--</strong><small id="pulseScalp60sMove">--%</small></div>
+        <div class="pulse-contract-side"><b>3 MINUTE</b><strong id="pulseScalp3m">--</strong><small id="pulseScalp3mMove">--%</small></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px">
+        <div class="pulse-contract-side"><b>REVERSAL RADAR</b><strong id="pulseReversalState">WARMING</strong><small id="pulseReversalScore">--/100</small></div>
+        <div class="pulse-contract-side"><b>PULLBACK RADAR</b><strong id="pulsePullbackState">WARMING</strong><small id="pulsePullbackScore">--/100</small></div>
+      </div>
+      <div id="pulseScalpTrend" class="subtitle" style="margin-top:8px">Trend -- · RSI -- · sample age --</div>
+      <div id="pulseScalpHistory" class="subtitle" style="margin-top:5px">Historical scalp scorecard · warming</div>
+      <div class="subtitle" style="margin-top:5px">Setup strength is a heuristic score, not a win probability. Historical results are paper research only; journal files may reset when the hosting instance is replaced.</div>
+    </div>
   </div>
   <div class="quick-tile" style="margin-top:14px">
     <div class="label">Live system diagnostics · read-only</div>
@@ -1759,14 +1776,17 @@ async function refreshTechnicalFusionPanel() {
   if (technicalFusionPollBusy) return;
   technicalFusionPollBusy = true;
   try {
-    const [response, marketResponse] = await Promise.all([
+    const [response, marketResponse, scalpResponse] = await Promise.all([
       fetch("/api/shadow-models?technical_ts=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(6000) }),
-      fetch("/api/status?pulse_ts=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(6000) })
+      fetch("/api/status?pulse_ts=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(6000) }),
+      fetch("/api/pulse-scalp?ts=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(6000) }).catch(() => null)
     ]);
     if (!response.ok) throw new Error("Shadow API HTTP " + response.status);
     if (!marketResponse.ok) throw new Error("Market status API HTTP " + marketResponse.status);
     const payload = await response.json();
     const market = await marketResponse.json();
+    const scalpPayload = scalpResponse && scalpResponse.ok ? await scalpResponse.json() : null;
+    const scalp = scalpPayload && scalpPayload.snapshot || null;
     const strike = Number(market && market.strike);
     const engine = payload && payload.engine || {};
     const forecast = payload && payload.latest || null;
@@ -1842,6 +1862,38 @@ async function refreshTechnicalFusionPanel() {
       "% · ROC 15s/30s/1m/3m " + [indicators.return15sPct, indicators.return30sPct, indicators.return1mPct, indicators.return3mPct].map(n).join(" / ") +
       (forecast && forecast.expiryProjection ? " · expiry projection " + Number(forecast.expiryProjection.projectedDistancePct).toFixed(4) + "% from strike in " + Number(forecast.expiryProjection.secondsLeft).toFixed(0) + "s" : "") +
       " · research only; not connected to paper entries.";
+    const scalpSet = (id, value) => { const el = $(id); if (el) el.textContent = value; };
+    if (scalp) {
+      const sideLabel = v => v === "UP" ? "UP" : v === "DOWN" ? "DOWN" : v === "FLAT" ? "FLAT" : "--";
+      const moveLabel = v => v == null || !Number.isFinite(Number(v)) ? "--" : (Number(v) > 0 ? "+" : "") + Number(v).toFixed(4) + "%";
+      const setupEl = $("pulseScalpSetup");
+      const setupText = scalp.setupSide ? scalp.setup + " · " + scalp.setupSide : scalp.setup || "WAIT";
+      scalpSet("pulseScalpSetup", setupText);
+      if (setupEl) setupEl.className = "value " + (scalp.setupSide === "UP" ? "green" : scalp.setupSide === "DOWN" ? "red" : "yellow");
+      scalpSet("pulseScalpScore", "Setup strength " + Number(scalp.setupScore || 0).toFixed(0) + "/100");
+      scalpSet("pulseScalpReason", scalp.reason || "Waiting for a confirmed setup.");
+      for (const [key, id] of [["15s","pulseScalp15s"],["60s","pulseScalp60s"],["3m","pulseScalp3m"]]) {
+        const horizon = scalp.horizons && scalp.horizons[key] || {};
+        scalpSet(id, sideLabel(horizon.direction));
+        scalpSet(id.replace("pulseScalp","pulseScalp")+"Move", moveLabel(horizon.returnPct));
+      }
+      const reversal = scalp.reversal || {}, pullback = scalp.pullback || {};
+      scalpSet("pulseReversalState", reversal.state || "NONE");
+      scalpSet("pulseReversalScore", Number(reversal.score || 0).toFixed(0) + "/100" + (reversal.side ? " · " + reversal.side : ""));
+      scalpSet("pulsePullbackState", pullback.state || "NONE");
+      scalpSet("pulsePullbackScore", Number(pullback.score || 0).toFixed(0) + "/100" + (pullback.side ? " · " + pullback.side : ""));
+      scalpSet("pulseScalpTrend", "Trend " + (scalp.trend || "--") + " · RSI " +
+        (scalp.rsi14 == null ? "--" : Number(scalp.rsi14).toFixed(1)) + " · sample age " +
+        (scalp.dataAgeMs == null ? "--" : Math.round(scalp.dataAgeMs) + "ms") +
+        (scalp.invalidation != null ? " · invalidation reference $" + Number(scalp.invalidation).toFixed(5) : ""));
+      const scorecard = scalpPayload && scalpPayload.scorecard || {};
+      const fmtScore = key => { const x = scorecard[key] || {}; return x.decisive ? x.correct + "/" + x.decisive + " (" + x.accuracyPct + "%)" : "collecting outcomes"; };
+      scalpSet("pulseScalpHistory", "Historical accuracy · 15s " + fmtScore("15s") + " · 60s " + fmtScore("60s") +
+        " · " + Number(scalpPayload && scalpPayload.journal && scalpPayload.journal.total || 0) + " snapshots");
+    } else {
+      scalpSet("pulseScalpSetup", "WAIT · SCALP FEED UNAVAILABLE");
+      scalpSet("pulseScalpReason", "The scalp-analysis endpoint is unavailable; no setup is being inferred.");
+    }
   } catch (error) {
     const summary = $("indicatorFusionSummary"), details = $("indicatorFusionDetails");
     if (summary) { summary.textContent = "TECHNICAL DATA FEED ERROR"; summary.className = "value yellow"; }
