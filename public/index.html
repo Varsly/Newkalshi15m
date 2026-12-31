@@ -290,6 +290,7 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
     <div class="subtitle" id="atlasScore" style="margin-top:7px">Resolved forecasts: 0 · Accuracy: --</div>
     <div class="subtitle" id="atlasHealth" style="margin-top:7px">Local model · no external AI provider · paper-only.</div>
   </div>
+  <div class="quick-tile" style="margin-top:14px"><div class="label">Technical indicator fusion v2 · research only</div><div class="value yellow" id="indicatorFusionSummary">Warming technical samples…</div><div class="subtitle" id="indicatorFusionDetails" style="margin-top:7px">EMA 9/21 · RSI 9/14 · MACD 8/21/5 · ATR · tick VWAP proxy · 15s/30s/1m/3m returns · swing/failure patterns · grouped agreement · volatility/time adaptive weights.</div></div>
   <div class="quick-tile" style="margin-top:14px">
     <div class="label">Live system diagnostics · read-only</div>
     <div class="value yellow" id="diagnosticOverall">Checking system health…</div>
@@ -1377,6 +1378,7 @@ async function updateQuickPanel() {
     if (oldNoStatus) oldNoStatus.textContent = shadowSide === "NO" ? "MODEL LEANS NO" : shadowSide === "NEUTRAL" ? "NO CLEAR LEAN" : "LOWER MODEL SCORE";
     if (oldYesTile) oldYesTile.style.opacity = shadowSide === "NO" ? "0.68" : "1";
     if (oldNoTile) oldNoTile.style.opacity = shadowSide === "YES" ? "0.68" : "1";
+    const tech=sm&&sm.technical||null; $("indicatorFusionSummary").textContent=tech?tech.direction+" · "+Number(tech.strength||0).toFixed(0)+"/100 strength · "+tech.status+" · "+Number(tech.agreement?.ratio||0).toFixed(0)+"% group agreement":"Warming technical samples…"; $("indicatorFusionSummary").className="value "+(tech&&tech.direction==="UP"?"green":tech&&tech.direction==="DOWN"?"red":"yellow"); const ti=tech&&tech.indicators||{},ta=tech&&tech.adaptive||{}; $("indicatorFusionDetails").textContent=tech?"EMA9/21 "+(ti.ema9&&ti.ema21?(ti.ema9>ti.ema21?"bullish":"bearish"):"warming")+" · RSI9/14 "+(ti.rsi9==null?"--":Number(ti.rsi9).toFixed(0))+"/"+(ti.rsi14==null?"--":Number(ti.rsi14).toFixed(0))+" · MACD hist "+(ti.macdHistogram==null?"--":Number(ti.macdHistogram).toFixed(7))+" · ATR1m "+(ta.atrPct==null?"--":Number(ta.atrPct).toFixed(4)+"%")+" · VWAP proxy dev "+(ti.vwapDeviationPct==null?"--":Number(ti.vwapDeviationPct).toFixed(4)+"%")+" · ROC 15s/30s/1m/3m "+[ti.return15sPct,ti.return30sPct,ti.return1mPct,ti.return3mPct].map(x=>x==null?"--":Number(x).toFixed(4)+"%").join(" / ")+" · failed breakout "+(ti.failedBreakoutUp?"UP trap":ti.failedBreakoutDown?"DOWN trap":"none")+" · ATR threshold "+(ta.momentumThresholdPct==null?"--":Number(ta.momentumThresholdPct).toFixed(4)+"%")+" · expiry factor "+(ta.timeFactor==null?"--":Number(ta.timeFactor).toFixed(2))+" · research only":"Technical fusion warms up; not connected to paper entries.";
     $("shadowModelForecast").textContent = sm
       ? "Shadow ensemble · " + (sm.features?.bookTrusted ? "trusted book" : "book unavailable") +
         " | Challenger: " + (sm.challenger?.direction || "WAIT") +

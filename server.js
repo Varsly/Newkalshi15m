@@ -157,13 +157,9 @@ function evaluateShadowModels() {
   const bucket = Math.floor(sampledAt / 30000);
   if (shadowJournal.predictions.some(p => p.ticker === ticker && p.bucket === bucket)) return;
   const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
-  const forecast = buildShadowForecast({
-    history: paperHistory, price: Number(latest.cfPrice), strike: Number(latest.strike), timestamp: sampledAt,
-    orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted
-  });
+  const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime)) ? (Date.parse(latest.marketCloseTime) - sampledAt) / 1000 : NaN;
+  const forecast = buildShadowForecast({ history: paperHistory, price: Number(latest.cfPrice), strike: Number(latest.strike), timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted });
   if (!forecast) return;
-  const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime))
-    ? (Date.parse(latest.marketCloseTime) - sampledAt) / 1000 : NaN;
   forecast.challenger = evaluateResearchChallenger({
     price: Number(latest.cfPrice), strike: Number(latest.strike),
     return1mPct: forecast.features.return1mPct, return3mPct: forecast.features.return3mPct,
@@ -174,10 +170,9 @@ function evaluateShadowModels() {
   shadowJournal.predictions.push({ ticker, bucket, sampledAt: new Date(sampledAt).toISOString(),
     price: Number(latest.cfPrice), strike: Number(latest.strike), result: null,
     regime: regimeSnapshot.regime,
-    challengerScoreYes: forecast.challenger && forecast.challenger.scoreYes !== null &&
-      forecast.challenger.scoreYes !== undefined && Number.isFinite(Number(forecast.challenger.scoreYes))
-      ? Number(forecast.challenger.scoreYes) : null,
-    ...forecast });
+    ...forecast,
+    challengerScoreYes: forecast.challenger && forecast.challenger.scoreYes !== null && forecast.challenger.scoreYes !== undefined && Number.isFinite(Number(forecast.challenger.scoreYes)) ? Number(forecast.challenger.scoreYes) : null,
+    technicalScoreYes: forecast.technical && Number.isFinite(Number(forecast.technical.score)) ? Math.max(5,Math.min(95,50+Number(forecast.technical.score)*20)) : null });
   saveShadowJournal();
 }
 function shadowModelStats() {
