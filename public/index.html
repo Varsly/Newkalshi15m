@@ -172,7 +172,7 @@ body.show-details .container > .card:not(#quickPanel) { display:block; }
 .top-trend-card{background:#0b1321;border:1px solid #26344b;border-radius:12px;padding:15px;margin-top:12px}.top-trend-row{display:flex;justify-content:space-between;align-items:center;gap:8px}.top-trend-signal{font-size:24px;font-weight:800;margin:8px 0}.top-trend-strength{font-size:12px;color:#899bb8}.trend-meter{height:6px;background:#26344b;border-radius:5px;overflow:hidden;margin:10px 0}.trend-meter div{height:100%;width:0;background:#ffc857;transition:width .3s}
 .quick-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px; }
 .quick-tile { background:#0b1321; border:1px solid #26344b; border-radius:11px; padding:14px; min-width:0; }
-.quick-tile .value { font-size:22px; }
+.quick-tile .value { font-size:22px; }\n#quickPrice{min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums;opacity:1;transition:none;contain:content}
 .quick-action { border:1px solid #35445d; background:#172438; color:#e8eefb; border-radius:10px; padding:12px 15px; width:100%; font-weight:bold; margin-top:14px; }
 
 
@@ -1304,15 +1304,39 @@ async function updateQuickPanel() {
     // Only replace it with a finite positive value; never blank the tile on a transient error.
     const quickPriceEl = $("quickPrice");
     const quickPriceValue = Number(status && status.cfPrice);
-    if (quickPriceEl && Number.isFinite(quickPriceValue) && quickPriceValue > 0) {
-      quickPriceEl.textContent = money(quickPriceValue, 6);
-      quickPriceEl.dataset.lastValidPrice = String(quickPriceValue);
-      quickPriceEl.title = "Latest valid XRP benchmark snapshot";
-    } else if (quickPriceEl && quickPriceEl.dataset.lastValidPrice) {
-      quickPriceEl.title = "Showing last valid XRP price; latest API response did not contain a valid tick";
-    } else if (quickPriceEl) {
-      quickPriceEl.textContent = "Waiting for tick";
-      quickPriceEl.title = "No valid XRP benchmark price received yet";
+    const quickPriceTimestamp = Number(status && status.cfTimestamp);
+    if (quickPriceEl) {
+      // Restore cached display on page reload, then only accept newer positive
+      // benchmark snapshots. Avoid blank/stale payloads repeatedly replacing
+      // the visible value during the multi-endpoint dashboard refresh.
+      if (!quickPriceEl.dataset.lastValidPrice) {
+        try {
+          const cached = JSON.parse(localStorage.getItem("atlas_last_xrp_price_v1") || "{}");
+          if (Number(cached.price) > 0) {
+            quickPriceEl.dataset.lastValidPrice = String(cached.price);
+            quickPriceEl.dataset.lastValidTimestamp = String(cached.timestamp || 0);
+            quickPriceEl.textContent = money(Number(cached.price), 6);
+          }
+        } catch (_) {}
+      }
+      const priorTimestamp = Number(quickPriceEl.dataset.lastValidTimestamp || 0);
+      if (Number.isFinite(quickPriceValue) && quickPriceValue > 0 &&
+          (!Number.isFinite(quickPriceTimestamp) || quickPriceTimestamp >= priorTimestamp)) {
+        const formatted = money(quickPriceValue, 6);
+        if (quickPriceEl.textContent !== formatted) quickPriceEl.textContent = formatted;
+        quickPriceEl.dataset.lastValidPrice = String(quickPriceValue);
+        if (Number.isFinite(quickPriceTimestamp) && quickPriceTimestamp > 0)
+          quickPriceEl.dataset.lastValidTimestamp = String(quickPriceTimestamp);
+        try { localStorage.setItem("atlas_last_xrp_price_v1", JSON.stringify({
+          price: quickPriceValue, timestamp: quickPriceTimestamp || Date.now()
+        })); } catch (_) {}
+        quickPriceEl.title = "Latest valid XRP benchmark snapshot";
+      } else if (quickPriceEl.dataset.lastValidPrice) {
+        quickPriceEl.title = "Showing last valid XRP price; waiting for a newer valid tick";
+      } else {
+        quickPriceEl.textContent = "Waiting for tick";
+        quickPriceEl.title = "No valid XRP benchmark price received yet";
+      }
     }
     $("quickStrike").textContent = money(status.strike, 6);
     $("quickTrades").textContent = stats.total ?? 0;
