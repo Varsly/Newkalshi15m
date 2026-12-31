@@ -1,0 +1,10 @@
+"use strict";
+const test=require("node:test");const assert=require("node:assert/strict");const {evaluateValue,confidenceTier}=require("../lib/atlas-value");
+const base={forecast:{forecastMode:"strike_expiry_projection",ticker:"XRP15M",sampledAt:new Date(100000).toISOString(),yesProbability:75},market:{ticker:"XRP15M",bookTrusted:true,quotesValid:true,secondsToClose:300,yesAsk:.55,noAsk:.48},calibration:{adaptiveReady:true,confidenceTiers:[{label:"70–79%",decisiveSamples:24,accuracy:80}]},flow:{windows:{"1m":{deltaContracts:12,trades:8}}},snapshot:{horizons:{"15s":{direction:"UP"},"60s":{direction:"UP"},"3m":{direction:"UP"}}},now:100000};
+test("confidence tiers",()=>{assert.equal(confidenceTier(55),"50–59%");assert.equal(confidenceTier(65),"60–69%");assert.equal(confidenceTier(75),"70–79%");assert.equal(confidenceTier(90),"80–100%");});
+test("value watch requires calibrated edge, aligned spot/CVD and trusted book",()=>{const r=evaluateValue(base);assert.equal(r.ready,true);assert.equal(r.action,"PAPER YES VALUE WATCH");assert.equal(r.calibratedYesProbability,65);assert.equal(r.selectedEdgePts,10);});
+test("uncalibrated forecast cannot become fair value",()=>{const r=evaluateValue({...base,calibration:{adaptiveReady:false,confidenceTiers:[]}});assert.equal(r.calibratedYesProbability,null);assert.equal(r.ready,false);});
+test("untrusted book blocks",()=>{const r=evaluateValue({...base,market:{...base.market,bookTrusted:false}});assert.equal(r.ready,false);});
+test("contrary CVD blocks",()=>{const r=evaluateValue({...base,flow:{windows:{"1m":{deltaContracts:-8,trades:7}}}});assert.equal(r.ready,false);});
+test("timeframe conflict blocks",()=>{const r=evaluateValue({...base,snapshot:{horizons:{"15s":{direction:"UP"},"60s":{direction:"DOWN"},"3m":{direction:"UP"}}}});assert.equal(r.ready,false);});
+test("fewer than 20 tier outcomes cannot calibrate",()=>{const r=evaluateValue({...base,calibration:{adaptiveReady:true,confidenceTiers:[{label:"70–79%",decisiveSamples:19,accuracy:90}]}});assert.equal(r.calibratedYesProbability,null);});
