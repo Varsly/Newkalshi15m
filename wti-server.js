@@ -97,7 +97,8 @@ async function refresh() {
   } finally { busy = false; }
 }
 app.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
-app.use(express.static(path.join(__dirname,"public")));
+// Do not let public/index.html (the XRP dashboard in this shared repository) shadow the WTI root route.
+app.use(express.static(path.join(__dirname,"public"), { index: false }));
 app.get("/",(req,res)=>res.sendFile(path.join(__dirname,"public","wti.html")));
 app.get("/api/wti",(req,res)=>res.json({...state,pollMs:POLL_MS,paperOnly:true}));
 app.get("/api/wti-history",(req,res)=>res.json({symbol:SYMBOL,interval:"kalshi-reference-samples",points:history,paperOnly:true}));
