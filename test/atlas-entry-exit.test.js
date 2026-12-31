@@ -6,3 +6,6 @@ test("stale spot tick blocks spot setup",()=>{const r=buildEntryExit(snap,{...ma
 test("untrusted orderbook blocks contract watch but not spot signal",()=>{const r=buildEntryExit(snap,{...market,bookTrusted:false},{yesProbability:70},1000);assert.equal(r.action,"BUY XRP");assert.ok(r.contractCall.startsWith("CONTRACT WAIT"));});
 test("early setup surfaces a watch rather than a silent wait",()=>{const r=buildEntryExit({...snap,setupScore:40,setup:"REVERSAL WATCH"},{...market},{yesProbability:70},1000);assert.equal(r.action,"WATCH BUY XRP");assert.equal(r.setupDetail.confirmation,"EARLY WATCH");});
 test("no directional setup defaults to informative wait",()=>{const r=buildEntryExit({...snap,setupScore:10,setupSide:null,setup:"WAIT"},{...market},{yesProbability:70},1000);assert.equal(r.action,"WAIT");assert.ok(r.reason.includes("No early reversal"));});
+
+test("non-live Pulse snapshot blocks directional setup",()=>{const r=buildEntryExit({...snap,status:"WARMING"},{...market},{yesProbability:70},1000);assert.equal(r.action,"WAIT");assert.ok(r.checks.some(x=>x.id==="snapshot"&&!x.ok));});
+test("zero bid is accepted as a valid quote when ask is positive",()=>{const r=buildEntryExit(snap,{...market,yesBid:0,noBid:0},{yesProbability:70},1000);assert.equal(r.contractCall,"PAPER YES WATCH");assert.ok(r.contractChecks.every(x=>x.ok));});
