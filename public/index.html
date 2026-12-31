@@ -1212,14 +1212,16 @@ async function updatePaperStats() {
     $("paperPnl").className = "value " + (stats.grossPnl >= 0 ? "green" : "red");
     const tickAge = bot.lastXrpTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(bot.lastXrpTickAt)) / 1000)) : null;
     const botFresh = tickAge !== null && tickAge <= 15;
-    $("paperBotStatus").textContent = bot.enabled && botFresh ? "BOT RUNNING · " + (bot.entries > 0 ? "PAPER ENTRIES RECORDED" : "MONITORING FOR ENTRY SIGNALS") : bot.enabled ? "BOT WAITING · LIVE FEED STALE" : "BOT DISABLED";
-    $("paperBotStatus").className = "value " + (bot.enabled && botFresh ? "green" : "yellow");
+    const blockedReason = !botFresh ? "XRP FEED STALE" : !bot.bookTrusted ? "ORDER BOOK " + String(bot.bookHealth || "UNTRUSTED").toUpperCase() : bot.lastReasonCode ? String(bot.lastReasonCode).replace(/-/g, " ").toUpperCase() : "MONITORING";
+    $("paperBotStatus").textContent = !bot.enabled ? "BOT DISABLED" : botFresh && bot.bookTrusted && !bot.lastReasonCode ? "BOT ACTIVE · " + (bot.entries > 0 ? "PAPER ENTRIES RECORDED" : "MONITORING") : "BOT ACTIVE · WAITING: " + blockedReason;
+    $("paperBotStatus").className = "value " + (bot.enabled && botFresh && bot.bookTrusted && !bot.lastReasonCode ? "green" : "yellow");
     $("paperBotActivity").textContent = (bot.lastSignal || "Waiting for signal") + " · Current market " + (bot.ticker || "not selected") + " · " + bot.entries + " entries since this process started" + (bot.lastEntryAt ? " · Last entry " + new Date(bot.lastEntryAt).toLocaleTimeString() : " · No entry recorded this process");
     const liveState = "BOT " + (bot.enabled ? "ACTIVE" : "DISABLED") +
-      " · " + (bot.lastSignal || "Waiting for signal") +
+      " · Signal: " + (bot.lastSignal || "Waiting for signal") +
+      " · Wait code: " + (bot.lastReasonCode || "none reported") +
       " · History " + bot.historyPoints + "/300+ pts" +
       " · Feed " + (tickAge === null ? "unknown" : tickAge + "s old") +
-      " · Kalshi book " + (bot.bookTrusted ? "trusted" : "syncing/untrusted") +
+      " · Kalshi book " + (bot.bookTrusted ? "trusted" : String(bot.bookHealth || "syncing/untrusted")) +
       " · Entries this process " + bot.entries;
     $("paperNote").textContent = liveState + ". " + stats.feeNote + " Strategy: " + stats.strategy + ". Render free-tier restarts may erase local-file journal history.";
     const days = stats.daily || [];
