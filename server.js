@@ -9,6 +9,7 @@ const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
 const { buildPulseEdgeLab, buildSignalQuality, simulateMarkout } = require("./lib/pulse-edge-lab");
+const { buildEntryExit } = require("./lib/atlas-entry-exit");
 const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament } = require("./lib/model-lab-intelligence");
@@ -1813,6 +1814,21 @@ app.get("/api/pulse-edge-lab", (req, res) => {
     paperMarkout: simulateMarkout(pulseScalpJournal.predictions, paperHistory),
     paperOnly: true, updatedAt: new Date().toISOString() });
 });
+app.get("/api/atlas-entry-exit", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const now = Date.now(), stats = pulseScalpStats(), tickAt = Number(latest.cfTimestamp || 0);
+  const tickAgeMs = tickAt ? now - tickAt : null;
+  const closeAt = Date.parse(latest.marketCloseTime || "");
+  const secondsToClose = Number.isFinite(closeAt) ? (closeAt - now) / 1000 : null;
+  const bookTrusted = !orderbookNeedsSnapshot && !(latest.errors || []).includes("Order book crossed or out of sync");
+  const values = [latest.yesBid, latest.yesAsk, latest.noBid, latest.noAsk].map(Number);
+  const quotesValid = values.every(Number.isFinite) && values.every(v => v > 0 && v < 1) &&
+    Number(latest.yesBid) < Number(latest.yesAsk) && Number(latest.noBid) < Number(latest.noAsk);
+  const market = { tickAgeMs, secondsToClose, bookTrusted, quotesValid, ticker: latest.marketTicker,
+    yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk };
+  res.json(buildEntryExit(stats.snapshot, market, shadowEngineStatus.latestForecast, now));
+});
+
 app.get("/api/pulse-scalp", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(pulseScalpStats());
