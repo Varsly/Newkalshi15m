@@ -157,7 +157,7 @@ h1 {
 .paper-day small { color:#899bb8; font-size:9px; }
 .paper-trade { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-top:1px solid #26344b; font-size:12px; }
 .live-chart-wrap { position:relative; margin-top:12px; background:#0b1321; border:1px solid #26344b; border-radius:10px; padding:10px; }
-.live-chart-meta { display:flex; justify-content:space-between; gap:10px; color:#899bb8; font-size:11px; margin-bottom:8px; }
+.live-chart-meta { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; color:#899bb8; font-size:11px; margin-bottom:8px; }\n.session-trend-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid #26344b;border-radius:7px;background:#0a1421;font-size:10px;font-weight:800;letter-spacing:.35px;white-space:nowrap}.session-trend-badge.up{color:#36e0a1;border-color:#1d5748}.session-trend-badge.down{color:#ff6c79;border-color:#633348}.session-trend-badge.flat,.session-trend-badge.wait{color:#ffc857;border-color:#5a4b2c}
 #livePriceChart { display:block; width:100%; height:220px; }
 @media(max-width: 420px) {
   body { padding: 12px; }
@@ -269,7 +269,7 @@ h1{font-size:25px;letter-spacing:.08em;font-weight:800}
   </div>
 
   <div class="live-chart-wrap">
-    <div class="live-chart-meta"><span> XRP / USD · LIVE BENCHMARK · TICK CHART</span><span id="chartFeedStatus" style="color:#ffc857">Connecting live feed…</span><strong id="chartStrikeLabel">Strike: waiting</strong></div>
+    <div class="live-chart-meta"><span> XRP / USD · LIVE BENCHMARK · TICK CHART</span><span id="chartFeedStatus" style="color:#ffc857">Connecting live feed…</span><span id="session15mTrend" class="session-trend-badge wait">15M SESSION · COLLECTING</span><strong id="chartStrikeLabel">Strike: waiting</strong></div>
     <canvas id="livePriceChart" aria-label="Live XRP benchmark price chart"></canvas>
   </div>
   <div class="quick-grid">
@@ -628,7 +628,7 @@ function acceptLiveChartSnapshot(data, source = "feed") {
     if (typeof history !== "undefined" && bucket !== lastHistoryBucket) {
       history.push({ price, time: sampleTime });
       lastHistoryBucket = bucket;
-      while (history.length && sampleTime - history[0].time > 600000) history.shift();
+      while (history.length && sampleTime - history[0].time > 900000) history.shift();
     }
   }
   if (typeof updateTrendIndicator === "function") updateTrendIndicator();
@@ -636,6 +636,22 @@ function acceptLiveChartSnapshot(data, source = "feed") {
   drawLivePriceChart();
 }
 
+function update15mSessionTrend() {
+  const badge = $("session15mTrend");
+  if (!badge) return;
+  const now = Date.now();
+  const points = history.filter(p => Number.isFinite(p.time) && Number.isFinite(p.price) && p.price > 0 && now - p.time <= 900000);
+  const latest = points[points.length - 1];
+  const first = points.find(p => latest && p.time <= latest.time - 900000);
+  const set = (text, cls) => { badge.textContent = "15M SESSION · " + text; badge.className = "session-trend-badge " + cls; };
+  if (!latest || now - latest.time > 8000) { set("FEED STALE", "wait"); return; }
+  if (!first) { set("COLLECTING " + Math.max(0, Math.floor((latest.time - points[0].time) / 60000)) + "/15M", "wait"); return; }
+  const move = (latest.price / first.price - 1) * 100;
+  const threshold = 0.015;
+  if (move > threshold) set("▲ UP " + move.toFixed(3) + "%", "up");
+  else if (move < -threshold) set("▼ DOWN " + move.toFixed(3) + "%", "down");
+  else set("↔ FLAT " + (move >= 0 ? "+" : "") + move.toFixed(3) + "%", "flat");
+}
 function updateLiveChartFreshness() {
   const age = lastChartTimestamp ? Math.max(0, Date.now() - lastChartTimestamp) : Infinity;
   const live = age < 3000;
@@ -746,7 +762,7 @@ function updateTrendIndicator() {
     for (let i = 1; i < closes.length; i++) value = alpha * closes[i] + (1 - alpha) * value;
     return value;
   };
-  const ema5 = ema(5), ema12 = ema(12), price = latest.price;
+  const ema9 = ema(9), ema21 = ema(21), price = latest.price;
   const baseline = seconds => {
     const target = latest.time - seconds * 1000;
     let chosen = null;
@@ -755,7 +771,7 @@ function updateTrendIndicator() {
   };
   const p60 = baseline(60);
   const change60 = p60 ? (price / p60 - 1) * 100 : null;
-  const emaGap = (ema5 / ema12 - 1) * 100;
+  const emaGap = (ema9 / ema21 - 1) * 100;
   if (change60 === null || latest.time - ticks[0].time < 45000) {
     show("LIVE · BUILDING 1-MIN TREND", "Samples: " + ticks.length, "Collecting a full minute of fresh benchmark ticks before classifying direction.", "yellow");
     return;
@@ -765,8 +781,8 @@ function updateTrendIndicator() {
   const label = up ? "UPTREND · 1M" : down ? "DOWNTREND · 1M" : "SIDEWAYS / TRANSITION · 1M";
   const color = up ? "green" : down ? "red" : "yellow";
   const score = Math.min(100, Math.round(Math.abs(emaGap) * 180 + Math.abs(change60) * 25));
-  show(label, "1-minute trend strength: " + score + "/100 · EMA5/12 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%",
-    "1-minute net move " + (change60 >= 0 ? "+" : "") + change60.toFixed(4) + "% · " + (up || down ? "EMA and 1m price direction aligned" : "EMA and 1m direction mixed/flat") + " · " + ticks.length + " samples", color, score);
+  show(label, "1-minute trend strength: " + score + "/100 · EMA9/21 gap " + (emaGap >= 0 ? "+" : "") + emaGap.toFixed(4) + "%",
+    "1-minute net move " + (change60 >= 0 ? "+" : "") + change60.toFixed(4) + "% · " + (up || down ? "EMA9/21 and 1m price direction aligned" : "EMA9/21 and 1m direction mixed/flat") + " · " + ticks.length + " samples", color, score);
 }
 function updateVolatilityWatch() {
   const feed = latestFeedData, now = Date.now(), fresh = Number(feed && feed.cfTimestamp);
