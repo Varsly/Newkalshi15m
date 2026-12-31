@@ -36,3 +36,8 @@ test("missing contract strike blocks readiness",()=>{
   const r=buildAtlasHealth({...healthy,strike:null},now);
   assert.ok(r.blockers.includes("market"));
 });
+
+test("missing quotes cannot pass the orderbook integrity check",()=>{
+ const r=buildAtlasHealth({...healthy,yesBid:null},now);
+ assert.ok(r.blockers.includes("orderbook"));
+});
