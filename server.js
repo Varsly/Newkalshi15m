@@ -357,6 +357,49 @@ function adaptiveLearning() {
     window: "up to 40 most recent completed trades (settled or early closed) per profile", profiles: report,
     note: "Learning uses net-profitable completed trades (including early exits), excluding calibration and modeled fills. Small samples are shrunk toward 50%; thresholds are bounded ±20–25%. Paper-only; no automatic real-money orders." };
 }
+// AUTONOMOUS SELF-LEARNING LOOP (local outcome-based model; no Groq/API calls).
+// Runs inside the existing service process, refreshes the adaptive profile model on a timer,
+// and makes the latest bounded model available to entry evaluation + dashboard diagnostics.
+const SELF_LEARNING_INTERVAL_MS = 60000;
+const selfLearningState = {
+  status: "starting",
+  startedAt: new Date().toISOString(),
+  lastRunAt: null,
+  lastTradeCount: 0,
+  completedSamples: 0,
+  cycles: 0,
+  error: null,
+  model: null
+};
+function runSelfLearningCycle() {
+  try {
+    const model = adaptiveLearning();
+    const completed = paperJournal.trades.filter(t =>
+      (t.status === "settled" || t.status === "closed") &&
+      !t.calibrationMode && !t.modeledFill && Number.isFinite(Number(t.pnl))
+    ).length;
+    selfLearningState.model = model;
+    selfLearningState.lastRunAt = new Date().toISOString();
+    selfLearningState.lastTradeCount = paperJournal.trades.length;
+    selfLearningState.completedSamples = completed;
+    selfLearningState.cycles++;
+    selfLearningState.status = completed < model.minimumSample
+      ? "learning from paper outcomes; sample still small"
+      : "adaptive model refreshed from completed paper outcomes";
+    selfLearningState.error = null;
+    if (completed !== selfLearningState.lastLoggedCompleted) {
+      console.log("SELF-LEARNING CYCLE:", JSON.stringify({
+        completedSamples: completed, cycles: selfLearningState.cycles,
+        profiles: model.profiles, paperOnly: true
+      }));
+      selfLearningState.lastLoggedCompleted = completed;
+    }
+  } catch (error) {
+    selfLearningState.status = "cycle failed";
+    selfLearningState.error = String(error.message || error).slice(0, 240);
+    console.error("SELF-LEARNING CYCLE FAILED:", selfLearningState.error);
+  }
+}
 // PAPER POSITION EXIT MANAGER: uses current trusted Kalshi-derived bid, never sends live orders.
 function managePaperExits() {
   // Only simulate exits against a synchronized, trusted Kalshi bid; never send live orders.
@@ -447,7 +490,7 @@ function evaluatePaperEntry() {
     { id:"balanced", label:"Balanced", one:0.0030, three:0.0060, gap:0.000025, maxSpread:0.180 },
     { id:"aggressive", label:"Aggressive", one:0.0008, three:0.0015, gap:0.000008, maxSpread:0.250 }
   ];
-  const learning = adaptiveLearning();
+  const learning = selfLearningState.model || adaptiveLearning();
   for (const profile of profiles) { const m = learning.profiles[profile.id].thresholdMultiplier; profile.one *= m; profile.three *= m; }
   let entered = 0, evaluated = 0;
   for (const profile of profiles) {
@@ -1573,6 +1616,16 @@ app.get("/api/paper-status", (req, res) => {
   });
 });
 app.get("/api/paper-learning", (req, res) => { res.set("Cache-Control", "no-store"); res.json(adaptiveLearning()); });
+app.get("/api/self-learning", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({
+    ...selfLearningState,
+    intervalMs: SELF_LEARNING_INTERVAL_MS,
+    paperOnly: true,
+    requiresGroq: false,
+    note: "Outcome-feedback learner runs inside the web service process. Render Free may sleep when idle; this is not a separate always-on paid worker. Model is empirical, sample-limited, and not a guarantee of edge."
+  });
+});
 app.get("/api/paper-stats", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(paperStats());
@@ -1698,6 +1751,8 @@ wss.on("connection", client => {
 
 // Poll the official strike independently of the authenticated WS connection.
 refreshActiveMarket();
+runSelfLearningCycle();
+setInterval(runSelfLearningCycle, SELF_LEARNING_INTERVAL_MS);
 setInterval(refreshActiveMarket, 2000);
 setInterval(settlePaperTrades, 15000);
 
