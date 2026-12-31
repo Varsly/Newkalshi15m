@@ -174,7 +174,8 @@ function evaluateShadowModels() {
   shadowJournal.predictions.push({ ticker, bucket, sampledAt: new Date(sampledAt).toISOString(),
     price: Number(latest.cfPrice), strike: Number(latest.strike), result: null,
     regime: regimeSnapshot.regime,
-    challengerScoreYes: forecast.challenger && Number.isFinite(Number(forecast.challenger.scoreYes))
+    challengerScoreYes: forecast.challenger && forecast.challenger.scoreYes !== null &&
+      forecast.challenger.scoreYes !== undefined && Number.isFinite(Number(forecast.challenger.scoreYes))
       ? Number(forecast.challenger.scoreYes) : null,
     ...forecast });
   saveShadowJournal();
