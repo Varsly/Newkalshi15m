@@ -451,7 +451,7 @@ function pulseScalpStats() {
       direction15s: snapshot.horizons["15s"].direction, direction60s: snapshot.horizons["60s"].direction,
       momentum15sPct: snapshot.momentum15sPct, momentum60sPct: snapshot.momentum60sPct,
       rsi14: snapshot.rsi14, mfi15s: snapshot.mfi.timeframes["15s"].value, mfi1m: snapshot.mfi.timeframes["1m"].value,
-      zoneAB: buildZoneAbSample(snapshot) });
+      mfiSource: "kalshi-contract-yes-v1", zoneAB: buildZoneAbSample(snapshot) });
     savePulseScalpJournal();
   }
   resolvePulseScalpOutcomes();
@@ -467,7 +467,8 @@ function pulseScalpStats() {
   }
   const indicatorAccuracy = (horizon, field) => {
     const rows = pulseScalpJournal.predictions.filter(row => row.outcomes && row.outcomes[horizon] &&
-      ["UP", "DOWN"].includes(row.outcomes[horizon].actual) && row[field] !== null && row[field] !== undefined && Number.isFinite(Number(row[field])));
+      ["UP", "DOWN"].includes(row.outcomes[horizon].actual) && row[field] !== null && row[field] !== undefined && Number.isFinite(Number(row[field])) &&
+      (!String(field).startsWith("mfi") || row.mfiSource === "kalshi-contract-yes-v1"));
     const correct = rows.filter(row => (Number(row[field]) >= 50 ? "UP" : "DOWN") === row.outcomes[horizon].actual).length;
     return { samples: rows.length, correct, accuracyPct: rows.length ? Number((correct / rows.length * 100).toFixed(1)) : null,
       rule: "Above 50 = UP; below 50 = DOWN; flat outcomes excluded." };
@@ -475,7 +476,7 @@ function pulseScalpStats() {
   const indicatorComparison = {
     "15s": { rsi: indicatorAccuracy("15s", "rsi14"), mfi: indicatorAccuracy("15s", "mfi15s") },
     "60s": { rsi: indicatorAccuracy("60s", "rsi14"), mfi: indicatorAccuracy("60s", "mfi1m") },
-    note: "Exploratory same-threshold comparison; RSI is legacy tick-sampled RSI while MFI uses Coinbase XRP-USD OHLCV bars. Samples are overlapping and not independent; do not treat this as proof of edge."
+    note: "Exploratory same-threshold comparison; RSI is legacy tick-sampled RSI while MFI uses Kalshi YES contract OHLCV bars. Historical Coinbase-MFI rows are excluded so source changes do not contaminate the sample. YES/NO MFI are complementary views of the same prints, not independent evidence."
   };
   const replay = buildPulseReplay(pulseScalpJournal.predictions, paperHistory);
   return { snapshot, scorecard, indicatorComparison, replay, spotMfi: mfiSnapshot, journal: { total: pulseScalpJournal.predictions.length,
