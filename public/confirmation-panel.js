@@ -1,6 +1,6 @@
 "use strict";
 (function(root,factory){const api=factory();if(typeof module!=="undefined"&&module.exports)module.exports=api;if(root)root.AtlasConfirmationPanel=api;})(typeof window!=="undefined"?window:null,function(){
- const dir=(v,threshold=0)=>!Number.isFinite(Number(v))?"WAIT":Number(v)>threshold?"UP":Number(v)<-threshold?"DOWN":"NEUTRAL";
+ const dir=(v,threshold=0)=>v==null||v===""||!Number.isFinite(Number(v))?"WAIT":Number(v)>threshold?"UP":Number(v)<-threshold?"DOWN":"NEUTRAL";
  const pctAge=ms=>ms==null||!Number.isFinite(Number(ms))?null:Math.max(0,Number(ms));
  function spotDirection(pulse,age){
   if(age==null||age>15000||!pulse||pulse.status==="WARMING")return "WAIT";
@@ -39,7 +39,7 @@
   const now=Number(input.now)||Date.now(),status=input.status||{},diagnostics=input.diagnostics||{},pulse=input.pulse||{},cvd=input.cvd||{},mfi=input.mfi||{};
   const spotAge=pctAge(status.cfTimestamp==null?null:now-Number(status.cfTimestamp));
   const tradeAge=pctAge(cvd.lastTradeAgeMs);
-  const bookAge=pctAge(diagnostics.orderbook&&diagnostics.orderbook.ageMs);
+  const bookCheck=(diagnostics.checks||[]).find(x=>x.id==="orderbook")||{};\n  const bookAge=pctAge(diagnostics.orderbook&&diagnostics.orderbook.ageMs!=null?diagnostics.orderbook.ageMs:bookCheck.ageMs);
   const spot=spotDirection(pulse,spotAge),trade=tradeDirection(cvd,mfi),book=bookDirection(diagnostics,input.quoteHistory);
   const families=[{name:"Spot",direction:spot},{name:"Trades",direction:trade.direction},{name:"Book",direction:book}];
   const active=families.filter(x=>x.direction==="UP"||x.direction==="DOWN");
