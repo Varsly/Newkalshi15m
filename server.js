@@ -23,6 +23,7 @@ const { buildEntryExit } = require("./lib/atlas-entry-exit");
 const { evaluateValue } = require("./lib/atlas-value");
 const { buildAtlasHealth } = require("./lib/atlas-health");
 const { resolveMarketStrike } = require("./lib/market-strike");
+const { getMissingMarketChannels } = require("./lib/market-subscription");
 const { canManagePaperExit } = require("./lib/paper-exit-market");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament, indicatorCombinationTournament } = require("./lib/model-lab-intelligence");
@@ -1293,9 +1294,7 @@ function updateOrderbookQuotes() {
 function subscribeMissingMarketChannels(ticker) {
   if (!ws || ws.readyState !== WebSocket.OPEN || !ticker) return;
   const channelSids = { ticker: tickerSid, orderbook_delta: orderbookSid, trade: tradeSid };
-  const channels = Object.entries(channelSids)
-    .filter(([channel, sid]) => sid === null && !pendingMarketSubscriptionChannels.has(channel))
-    .map(([channel]) => channel);
+  const channels = getMissingMarketChannels(channelSids, pendingMarketSubscriptionChannels);
   if (!channels.length) return;
   for (const channel of channels) pendingMarketSubscriptionChannels.add(channel);
   console.info("MARKET CHANNEL SUBSCRIBE REQUESTED:", JSON.stringify({ ticker, channels }));
