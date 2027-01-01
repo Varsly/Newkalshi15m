@@ -703,6 +703,8 @@ let liveChartStrike = null;
 let liveChartSocket = null;
 let liveChartReconnectTimer = null;
 let lastChartTimestamp = 0;
+let chartSnapshotsAccepted = 0;
+let chartLastSource = "none";
 
 function drawLivePriceChart() {
   const svg = $("livePriceSvg");
