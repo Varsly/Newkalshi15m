@@ -1321,6 +1321,9 @@ async function refreshActiveMarket() {
     const newTicker = market.ticker;
 
     if (oldTicker === newTicker) {
+      // A reconnect may retain the market ticker while all WebSocket SIDs were
+      // reset. Re-establish any missing subscriptions even without a rollover.
+      subscribeMissingMarketChannels(newTicker);
       latest.marketStatus = market.status;
       const strikeResolution = resolveMarketStrike(market);
       latest.strike = strikeResolution.strike;
