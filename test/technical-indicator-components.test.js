@@ -39,6 +39,6 @@ test("component readings remain explicitly unavailable when their source is miss
   const momentum = snapshot.groups.find(item => item.name === "momentum");
   assert.ok(momentum.components.every(item => item.score === null && item.value === null));
   const flow = snapshot.groups.find(item => item.name === "orderFlow");
-  assert.equal(flow.components[0].score, 0);
+  assert.equal(flow.components[0].score, null);
   assert.equal(flow.components[0].value, null);
 });
