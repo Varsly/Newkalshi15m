@@ -31,7 +31,6 @@ test("technical groups expose compact individual component readings without chan
   const meanReversion = snapshot.groups.find(item => item.name === "meanReversion");
   const meanRebuilt = meanReversion.components.reduce((sum, item) => sum + item.score, 0);
   assert.ok(Math.abs(meanRebuilt - meanReversion.score) < 1e-10);
-  assert.equal(snapshot.direction, snapshot.direction);
 });
 
 test("component readings remain explicitly unavailable when their source is missing", () => {
