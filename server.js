@@ -23,6 +23,7 @@ const { resolveMarketStrike } = require("./lib/market-strike");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament } = require("./lib/model-lab-intelligence");
 const { championChallenger } = require("./lib/champion-challenger");
+const { regimeAdaptiveWeights } = require("./lib/regime-adaptive-weights");
 const { extractDirectionalFeatures, trainLogistic, predictLogistic, scoreDirectional } = require("./lib/shadow-direction");
 
 const app = express();
@@ -1974,7 +1975,8 @@ app.get("/api/model-lab-intelligence", (req, res) => {
   const regime = classifyRegime(paperHistory, now);
   const tournament = modelTournament(shadowJournal.predictions);
   const comparison = championChallenger(shadowJournal.predictions);
-  res.json({ regime, tournament, comparison, currentPrice: latest.cfPrice, strike: latest.strike,
+  const adaptiveWeights = regimeAdaptiveWeights(shadowJournal.predictions);
+  res.json({ regime, tournament, comparison, adaptiveWeights, currentPrice: latest.cfPrice, strike: latest.strike,
     sampleCount: paperHistory.length, resolvedForecasts: shadowJournal.predictions.filter(p => p.result === "yes" || p.result === "no").length,
     paperOnly: true, autoPromotion: false, autoWeighting: false, updatedAt: new Date().toISOString() });
 });
