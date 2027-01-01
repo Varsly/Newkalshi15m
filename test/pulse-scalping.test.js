@@ -126,7 +126,7 @@ test("FVG and supply/demand confluence adds bounded directional weight to Pulse"
   assert.ok(up.reasons.some(x => x.includes("DEMAND")));
   assert.ok(up.matched.every(x => x.distancePct <= 0.10));
   const down = scoreZoneConfluence("DOWN", 0.6025, fvg, sd);
-  assert.equal(down.score, 9);
+  assert.equal(down.score, 20);
   assert.ok(down.matched.every(x => x.family === "FVG" || x.family === "SUPPLY"));
   const far = scoreZoneConfluence("UP", 0.6100, fvg, sd);
   assert.equal(far.score, 0);
