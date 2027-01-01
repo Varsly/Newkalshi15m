@@ -14,7 +14,7 @@ const { createOrderbookSyncState } = require("./lib/orderbook-sync");
 const { snapshotRetryDelay } = require("./lib/orderbook-recovery");
 const { bufferOrderbookDelta, replayBufferedOrderbookDeltas } = require("./lib/orderbook-recovery-buffer");
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
-const { createXrpSpotMfiEngine } = require("./lib/xrp-spot-mfi");
+const { createKalshiContractIndicatorEngine } = require("./lib/kalshi-contract-indicators");
 const { shouldRecoverCfFeed, buildCfRecoveryCommands, buildCfSubscribeCommands } = require("./lib/cf-feed-recovery");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
@@ -76,7 +76,7 @@ let orderbookSid = null;
 let tradeSid = null;
 const pendingMarketSubscriptionChannels = new Set();
 const cvdEngine = createKalshiCvdEngine();
-const spotMfiEngine = createXrpSpotMfiEngine();
+const contractIndicatorEngine = createKalshiContractIndicatorEngine();
 let cf5hzSid = null;
 let cf1hzSid = null;
 let lastCfRecoveryAt = 0;
@@ -319,7 +319,7 @@ function evaluateShadowModels() {
     has30sBaseline: baseline30, has90sBaseline: baseline90,
     lastSampleAt: historyNewestAt === null ? null : new Date(historyNewestAt).toISOString()
   };
-  let forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted, spotMfi: spotMfiEngine.snapshot(sampledAt) });
+  let forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted, spotMfi: contractIndicatorEngine.snapshot(sampledAt).sides.yes });
   if (!forecast) {
     shadowEngineStatus.state = "warming";
     shadowEngineStatus.reason = !baseline30
@@ -441,7 +441,7 @@ function resolvePulseScalpOutcomes() {
 }
 function pulseScalpStats() {
   const now = Date.now();
-  const mfiSnapshot = spotMfiEngine.snapshot(now);
+  const mfiSnapshot = contractIndicatorEngine.snapshot(now).sides.yes;
   const snapshot = buildPulseScalpSnapshot(paperHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice, mfiSnapshot);
   const ticker = latest.marketTicker || null;
   const last = pulseScalpJournal.predictions[pulseScalpJournal.predictions.length - 1];
@@ -451,7 +451,7 @@ function pulseScalpStats() {
       direction15s: snapshot.horizons["15s"].direction, direction60s: snapshot.horizons["60s"].direction,
       momentum15sPct: snapshot.momentum15sPct, momentum60sPct: snapshot.momentum60sPct,
       rsi14: snapshot.rsi14, mfi15s: snapshot.mfi.timeframes["15s"].value, mfi1m: snapshot.mfi.timeframes["1m"].value,
-      zoneAB: buildZoneAbSample(snapshot) });
+      mfiSource: "kalshi-contract-yes-v1", zoneAB: buildZoneAbSample(snapshot) });
     savePulseScalpJournal();
   }
   resolvePulseScalpOutcomes();
@@ -467,7 +467,8 @@ function pulseScalpStats() {
   }
   const indicatorAccuracy = (horizon, field) => {
     const rows = pulseScalpJournal.predictions.filter(row => row.outcomes && row.outcomes[horizon] &&
-      ["UP", "DOWN"].includes(row.outcomes[horizon].actual) && row[field] !== null && row[field] !== undefined && Number.isFinite(Number(row[field])));
+      ["UP", "DOWN"].includes(row.outcomes[horizon].actual) && row[field] !== null && row[field] !== undefined && Number.isFinite(Number(row[field])) &&
+      (!String(field).startsWith("mfi") || row.mfiSource === "kalshi-contract-yes-v1"));
     const correct = rows.filter(row => (Number(row[field]) >= 50 ? "UP" : "DOWN") === row.outcomes[horizon].actual).length;
     return { samples: rows.length, correct, accuracyPct: rows.length ? Number((correct / rows.length * 100).toFixed(1)) : null,
       rule: "Above 50 = UP; below 50 = DOWN; flat outcomes excluded." };
@@ -475,7 +476,7 @@ function pulseScalpStats() {
   const indicatorComparison = {
     "15s": { rsi: indicatorAccuracy("15s", "rsi14"), mfi: indicatorAccuracy("15s", "mfi15s") },
     "60s": { rsi: indicatorAccuracy("60s", "rsi14"), mfi: indicatorAccuracy("60s", "mfi1m") },
-    note: "Exploratory same-threshold comparison; RSI is legacy tick-sampled RSI while MFI uses Coinbase XRP-USD OHLCV bars. Samples are overlapping and not independent; do not treat this as proof of edge."
+    note: "Exploratory same-threshold comparison; RSI is legacy tick-sampled RSI while MFI uses Kalshi YES contract OHLCV bars. Historical Coinbase-MFI rows are excluded so source changes do not contaminate the sample. YES/NO MFI are complementary views of the same prints, not independent evidence."
   };
   const replay = buildPulseReplay(pulseScalpJournal.predictions, paperHistory);
   return { snapshot, scorecard, indicatorComparison, replay, spotMfi: mfiSnapshot, journal: { total: pulseScalpJournal.predictions.length,
@@ -1365,6 +1366,7 @@ async function refreshActiveMarket() {
 
     latest.marketTicker = newTicker;
     cvdEngine.setMarket(newTicker);
+    contractIndicatorEngine.setMarket(newTicker);
     latest.marketStatus = market.status;
     const strikeResolution = resolveMarketStrike(market);
 
@@ -1612,7 +1614,11 @@ function connect() {
 
         // Kalshi public trade prints: bid takers are aggressive YES buyers; ask takers are sellers.
         if (message.type === "trade" && message.sid === tradeSid) {
-          if (data.market_ticker === latest.marketTicker && cvdEngine.recordTrade(data)) broadcast();
+          if (data.market_ticker === latest.marketTicker) {
+            const cvdAccepted = cvdEngine.recordTrade(data);
+            const indicatorAccepted = contractIndicatorEngine.recordTrade(data);
+            if (cvdAccepted || indicatorAccepted) broadcast();
+          }
         }
 
         // ORDERBOOK SNAPSHOTS AND DELTAS
@@ -2089,7 +2095,7 @@ app.get("/api/atlas-entry-exit", (req, res) => {
 
 app.get("/api/spot-mfi", (req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json(spotMfiEngine.snapshot());
+  res.json(contractIndicatorEngine.snapshot());
 });
 
 app.get("/api/cvd", (req, res) => {
@@ -2258,7 +2264,6 @@ setInterval(settlePaperTrades, 15000);
 // START KALSHI CONNECTION
 
 connect();
-spotMfiEngine.connect(WebSocket);
 
 // Shadow has its own clocked sampler instead of relying on websocket callback cadence.
 // The websocket handler updates latest.cfPrice; this timer builds a continuous local
