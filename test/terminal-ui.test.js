@@ -12,6 +12,11 @@ test("Atlas terminal has the key live decision panels", () => {
   assert.match(html, /\/api\/atlas-entry-exit/);
   assert.match(html, /\/api\/cvd/);
   assert.match(html, /id="mfiSource"/);
+  assert.match(html, /LAST 1 HOUR/);
+  assert.match(html, /window=1h/);
+  assert.match(html, /id="mfiBar1m"/);
+  assert.match(html, /id="cvdMfiReading"/);
+  assert.match(html, /\/api\/spot-mfi/);
   assert.match(html, /\/live/);
 });
 test("Atlas terminal inline browser JavaScript parses", () => {
