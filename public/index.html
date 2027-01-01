@@ -286,10 +286,10 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
   </div>
 </header>
 <div class="top-trend-card" id="twoHourTrend" style="margin:0 0 16px">
-    <div class="label">XRP DIRECTIONAL TREND · LAST 2 HOURS</div>
-    <div class="top-trend-row"><div id="twoHourDirection" class="top-trend-signal yellow">COLLECTING HISTORY</div><div id="twoHourChange" class="top-trend-strength">2H change --</div></div>
-    <div class="subtitle" id="twoHourEvidence">Direction reflects the net move across two hours of stored XRP benchmark prices, not a forecast.</div>
-    <div class="trend-meter"><div id="twoHourMeterFill"></div></div>
+    <div class="label">XRP DIRECTIONAL TREND · LAST 1 HOUR</div>
+    <div class="top-trend-row"><div id="oneHourDirection" class="top-trend-signal yellow">COLLECTING HISTORY</div><div id="oneHourChange" class="top-trend-strength">1H change --</div></div>
+    <div class="subtitle" id="oneHourEvidence">Direction reflects the net move across one hour of stored XRP benchmark prices, not a forecast.</div>
+    <div class="trend-meter"><div id="oneHourMeterFill"></div></div>
   </div>
 <div class="card" id="quickPanel">
   <div class="label">Bot quick overview</div>
@@ -346,13 +346,16 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div class="cvd-hist-row"><span>15s</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar15"></div><div class="cvd-bar negative" id="cvdBar15Neg"></div></div><b id="cvdVal15">--</b></div>
       <div class="cvd-hist-row"><span>1m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar1m"></div><div class="cvd-bar negative" id="cvdBar1mNeg"></div></div><b id="cvdVal1m">--</b></div>
       <div class="cvd-hist-row"><span>5m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar5m"></div><div class="cvd-bar negative" id="cvdBar5mNeg"></div></div><b id="cvdVal5m">--</b></div>
+      <div class="cvd-hist-row"><span>MFI</span><div class="cvd-track"><div class="cvd-bar positive" id="mfiBar1m"></div><div class="cvd-bar negative" id="mfiBar1mNeg"></div></div><b id="mfiVal1m">--</b></div>
     </div>
-    <div id="cvdAlignment" class="subtitle" style="margin-top:9px">TIMEFRAME FLOW · waiting for enough prints</div>
+    <div id="cvdMfiReading" class="subtitle" style="margin-top:9px">CVD + MFI · waiting for aligned spot and contract flow</div>
+    <div id="cvdAlignment" class="subtitle" style="margin-top:5px">TIMEFRAME FLOW · waiting for enough prints</div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;padding:9px 10px;background:#08111d;border:1px solid #1e3045;border-radius:9px">
       <div><div class="label">1-MINUTE CVD DIVERGENCE</div><div id="cvdDivergence" class="subtitle yellow" style="font-weight:800;margin-top:4px">COLLECTING DATA</div><div id="cvdDivergenceMeta" class="subtitle" style="font-size:9px;margin-top:3px">Waiting for enough trades</div></div>
       <div id="cvdDivergenceMark" class="value yellow" style="font-size:13px;margin:0;text-align:right">--</div>
     </div>
     <div class="subtitle" style="font-size:9px;margin-top:5px">Divergence compares Kalshi YES contract price movement with contract taker flow; confirmation only, not XRP spot-wide flow.</div>
+    <div class="subtitle" style="font-size:9px;margin-top:5px">MFI is 1-minute Coinbase XRP-USD spot money flow. Its 50 midpoint is neutral; it is shown beside CVD for directional agreement, not added to contract volume.</div>
   </div>
   <div class="quick-tile" id="pulseScopePanel" style="margin-top:14px;padding:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -1531,38 +1534,38 @@ async function updateQuickPanel() {
       : (atlas.reason || "Waiting for fresh local XRP/Kalshi model inputs.");
     $("atlasScore").textContent = "Directional accuracy: " + (atlas.directionalAccuracy == null ? "--" : Number(atlas.directionalAccuracy).toFixed(1) + "%") +
       " · Resolved: " + (atlas.resolvedForecasts || 0) + " · Forecasts: " + (atlas.forecastCount || 0);
-    dashboardPhase = "two-hour directional trend";
-    const twoHour = await safeJson("/api/xrp-history?window=2h", {points:[],available:false});
-    // Rolling local archive retains the full two-hour benchmark window across reloads.
-    const twoHourKey = "atlas_xrp_history_2h_v1";
-    const twoCutoff = Date.now() - 2 * 60 * 60 * 1000;
-    let savedTwoPoints = [];
+    dashboardPhase = "one-hour directional trend";
+    const oneHour = await safeJson("/api/xrp-history?window=1h", {points:[],available:false});
+    // Rolling local archive retains the full one-hour benchmark window across reloads.
+    const oneHourKey = "atlas_xrp_history_1h_v1";
+    const oneCutoff = Date.now() - 60 * 60 * 1000;
+    let savedOnePoints = [];
     try {
-      const saved = JSON.parse(localStorage.getItem(twoHourKey) || "[]");
-      if (Array.isArray(saved)) savedTwoPoints = saved.filter(p =>
-        Number.isFinite(Number(p.time)) && Number(p.time) >= twoCutoff &&
+      const saved = JSON.parse(localStorage.getItem(oneHourKey) || "[]");
+      if (Array.isArray(saved)) savedOnePoints = saved.filter(p =>
+        Number.isFinite(Number(p.time)) && Number(p.time) >= oneCutoff &&
         Number.isFinite(Number(p.price)) && Number(p.price) > 0
       );
     } catch (_) {}
-    const apiTwoPoints = Array.isArray(twoHour.points) ? twoHour.points : [];
-    const twoPointMap = new Map();
-    for (const p of [...savedTwoPoints, ...apiTwoPoints]) {
+    const apiOnePoints = Array.isArray(oneHour.points) ? oneHour.points : [];
+    const onePointMap = new Map();
+    for (const p of [...savedOnePoints, ...apiOnePoints]) {
       const time = Number(p.time), price = Number(p.price);
-      if (Number.isFinite(time) && time >= twoCutoff && Number.isFinite(price) && price > 0)
-        twoPointMap.set(time, {time, price});
+      if (Number.isFinite(time) && time >= oneCutoff && Number.isFinite(price) && price > 0)
+        onePointMap.set(time, {time, price});
     }
-    const twoPoints = [...twoPointMap.values()].sort((a,b) => a.time-b.time);
-    try { localStorage.setItem(twoHourKey, JSON.stringify(twoPoints.slice(-24000))); } catch (_) {}
-    const twoFirst = twoPoints.length ? Number(twoPoints[0].price) : NaN;
-    const twoLast = twoPoints.length ? Number(twoPoints[twoPoints.length-1].price) : NaN;
-    const twoPct = Number.isFinite(twoFirst) && twoFirst > 0 && Number.isFinite(twoLast) ? (twoLast-twoFirst)/twoFirst*100 : null;
-    const twoDir = twoPct === null || twoPoints.length < 2 ? "COLLECTING HISTORY" : twoPct > 0.015 ? "UP ▲" : twoPct < -0.015 ? "DOWN ▼" : "SIDEWAYS";
-    $("twoHourDirection").textContent = twoDir;
-    $("twoHourDirection").className = "top-trend-signal " + (twoDir.startsWith("UP") ? "green" : twoDir.startsWith("DOWN") ? "red" : "yellow");
-    $("twoHourChange").textContent = twoPct === null ? "2H change --" : (twoPct >= 0 ? "+" : "") + twoPct.toFixed(3) + "% · " + twoPoints.length + " samples";
-    $("twoHourEvidence").textContent = twoPct === null ? "Building two-hour price history; this panel will show UP, DOWN, or SIDEWAYS once enough data is available." : "Start " + twoFirst.toFixed(6) + " → latest " + twoLast.toFixed(6) + " · " + (twoHour.available ? "2-hour benchmark history" : "available stored history");
-    $("twoHourMeterFill").style.width = twoPct === null ? "0%" : Math.min(100,Math.abs(twoPct)*120).toFixed(1) + "%";
-    $("twoHourMeterFill").style.background = twoDir.startsWith("UP") ? "#36e0a1" : twoDir.startsWith("DOWN") ? "#ff6c79" : "#ffc857";
+    const onePoints = [...onePointMap.values()].sort((a,b) => a.time-b.time);
+    try { localStorage.setItem(oneHourKey, JSON.stringify(onePoints.slice(-24000))); } catch (_) {}
+    const oneFirst = onePoints.length ? Number(onePoints[0].price) : NaN;
+    const oneLast = onePoints.length ? Number(onePoints[onePoints.length-1].price) : NaN;
+    const onePct = Number.isFinite(oneFirst) && oneFirst > 0 && Number.isFinite(oneLast) ? (oneLast-oneFirst)/oneFirst*100 : null;
+    const oneDir = onePct === null || onePoints.length < 2 ? "COLLECTING HISTORY" : onePct > 0.015 ? "UP ▲" : onePct < -0.015 ? "DOWN ▼" : "SIDEWAYS";
+    $("oneHourDirection").textContent = oneDir;
+    $("oneHourDirection").className = "top-trend-signal " + (oneDir.startsWith("UP") ? "green" : oneDir.startsWith("DOWN") ? "red" : "yellow");
+    $("oneHourChange").textContent = onePct === null ? "1H change --" : (onePct >= 0 ? "+" : "") + onePct.toFixed(3) + "% · " + onePoints.length + " samples";
+    $("oneHourEvidence").textContent = onePct === null ? "Building one-hour price history; this panel will show UP, DOWN, or SIDEWAYS once enough data is available." : "Start " + oneFirst.toFixed(6) + " → latest " + oneLast.toFixed(6) + " · " + (oneHour.available ? "1-hour benchmark history" : "available stored history");
+    $("oneHourMeterFill").style.width = onePct === null ? "0%" : Math.min(100,Math.abs(onePct)*120).toFixed(1) + "%";
+    $("oneHourMeterFill").style.background = oneDir.startsWith("UP") ? "#36e0a1" : oneDir.startsWith("DOWN") ? "#ff6c79" : "#ffc857";
     dashboardPhase = "shadow model lab";
     const regime = intelligence.regime || {};
     $("atlasRegime").textContent = regime.regime || "WARMING";
@@ -2047,6 +2050,12 @@ async function refreshCvdPanel(){
   const r=await fetch("/api/cvd?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(5000)});
   if(!r.ok)throw new Error("HTTP "+r.status);
   const p=await r.json(), windows=p.windows||{};
+  let mfiSnapshot={};
+  try{
+    const mfiResponse=await fetch("/api/spot-mfi?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(5000)});
+    if(mfiResponse.ok)mfiSnapshot=await mfiResponse.json();
+  }catch(_){}
+  const mfiOne=mfiSnapshot.timeframes?.["1m"]||{};
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
   const rows=[["15s", "15"],["1m","1m"],["5m","5m"]];
   const vals=rows.map(([key])=>{const w=windows[key]||{};const n=Number(w.deltaContracts);return Number.isFinite(n)&&Number(w.trades||0)>0?n:0;});
@@ -2070,6 +2079,20 @@ async function refreshCvdPanel(){
   if(sideEl)sideEl.className="value "+tone;
   if(netEl)netEl.className="value "+tone;
   set("cvdCompactMeta",trades+" prints · 1m pressure "+(one.pressurePct==null?"--":(Number(one.pressurePct)>0?"+":"")+Number(one.pressurePct).toFixed(1)+"%"));
+  const mfiValue=mfiOne.ready&&Number.isFinite(Number(mfiOne.value))?Number(mfiOne.value):null;
+  const mfiPressure=mfiValue===null?null:mfiValue-50;
+  const mfiWidth=mfiPressure===null?0:Math.min(50,Math.abs(mfiPressure));
+  const mfiPositive=document.getElementById("mfiBar1m"),mfiNegative=document.getElementById("mfiBar1mNeg");
+  if(mfiPositive)mfiPositive.style.width=mfiPressure>0?mfiWidth+"%":"0%";
+  if(mfiNegative)mfiNegative.style.width=mfiPressure<0?mfiWidth+"%":"0%";
+  set("mfiVal1m",mfiValue===null?"WARMING":mfiValue.toFixed(1));
+  const cvdPressure=one.pressurePct==null?null:Number(one.pressurePct);
+  const flowAligned=cvdPressure!==null&&mfiPressure!==null&&Math.abs(cvdPressure)>=5&&Math.abs(mfiPressure)>=3&&Math.sign(cvdPressure)===Math.sign(mfiPressure);
+  const flowSide=flowAligned?(cvdPressure>0?"UP":"DOWN"):null;
+  const flowText=mfiValue===null||cvdPressure===null?"CVD + MFI · waiting for both feeds":flowAligned?"CVD + MFI ALIGNED · "+flowSide+" · contract pressure "+(cvdPressure>0?"+":"")+cvdPressure.toFixed(1)+"% · spot MFI "+mfiValue.toFixed(1):"CVD + MFI MIXED · contract pressure "+(cvdPressure>0?"+":"")+cvdPressure.toFixed(1)+"% · spot MFI "+mfiValue.toFixed(1);
+  set("cvdMfiReading",flowText);
+  const mfiReading=document.getElementById("cvdMfiReading");
+  if(mfiReading)mfiReading.className="subtitle "+(flowAligned?(flowSide==="UP"?"green":"red"):"yellow");
   const available=rows.map(([key])=>{const w=windows[key]||{},d=Number(w.deltaContracts);return Number(w.trades||0)>0&&Number.isFinite(d)&&d!==0?Math.sign(d):0;}).filter(Boolean);
   const unique=[...new Set(available)];
   const alignment=available.length<2?"TIMEFRAME FLOW · collecting prints":unique.length===1?"TIMEFRAMES ALIGNED · "+(unique[0]>0?"UP":"DOWN"):"TIMEFRAMES MIXED · conflicting flow";
