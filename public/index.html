@@ -349,13 +349,18 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div class="cvd-hist-row"><span>MFI</span><div class="cvd-track"><div class="cvd-bar positive" id="mfiBar1m"></div><div class="cvd-bar negative" id="mfiBar1mNeg"></div></div><b id="mfiVal1m">--</b></div>
     </div>
     <div id="cvdMfiReading" class="subtitle" style="margin-top:9px">CVD + MFI · waiting for aligned spot and contract flow</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:10px;background:#08111d;border:1px solid #1e3045;border-radius:9px">
+      <div><div class="label">COINBASE SPOT · ROLLING 60-MIN VWAP</div><div id="spotVwapMeta" class="subtitle" style="font-size:9px;margin-top:4px">Waiting for Coinbase spot trades</div></div>
+      <div style="text-align:right"><div id="spotVwapDeviation" class="value yellow" style="font-size:20px;margin:0">--</div><div id="spotVwapPrice" class="subtitle" style="font-size:9px;margin-top:3px">VWAP --</div></div>
+    </div>
+    <div id="cvdMfiVwapReading" class="subtitle" style="margin-top:8px">MFI + VWAP · waiting for spot data</div>
     <div id="cvdAlignment" class="subtitle" style="margin-top:5px">TIMEFRAME FLOW · waiting for enough prints</div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;padding:9px 10px;background:#08111d;border:1px solid #1e3045;border-radius:9px">
       <div><div class="label">1-MINUTE CVD DIVERGENCE</div><div id="cvdDivergence" class="subtitle yellow" style="font-weight:800;margin-top:4px">COLLECTING DATA</div><div id="cvdDivergenceMeta" class="subtitle" style="font-size:9px;margin-top:3px">Waiting for enough trades</div></div>
       <div id="cvdDivergenceMark" class="value yellow" style="font-size:13px;margin:0;text-align:right">--</div>
     </div>
     <div class="subtitle" style="font-size:9px;margin-top:5px">Divergence compares Kalshi YES contract price movement with contract taker flow; confirmation only, not XRP spot-wide flow.</div>
-    <div class="subtitle" style="font-size:9px;margin-top:5px">MFI is 1-minute Coinbase XRP-USD spot money flow. Its 50 midpoint is neutral; it is shown beside CVD for directional agreement, not added to contract volume.</div>
+    <div class="subtitle" style="font-size:9px;margin-top:5px">MFI is 1-minute Coinbase XRP-USD spot money flow (50 neutral). VWAP deviation is latest Coinbase spot price versus rolling 60-minute volume-weighted price. CVD remains Kalshi contract flow; the feeds are not combined into one volume figure.</div>
   </div>
   <div class="quick-tile" id="pulseScopePanel" style="margin-top:14px;padding:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -2093,6 +2098,21 @@ async function refreshCvdPanel(){
   set("cvdMfiReading",flowText);
   const mfiReading=document.getElementById("cvdMfiReading");
   if(mfiReading)mfiReading.className="subtitle "+(flowAligned?(flowSide==="UP"?"green":"red"):"yellow");
+  const vwap=mfiSnapshot.vwap||{};
+  const vwapDeviation=vwap.ready&&Number.isFinite(Number(vwap.deviationPct))?Number(vwap.deviationPct):null;
+  const vwapValue=vwap.ready&&Number.isFinite(Number(vwap.value))?Number(vwap.value):null;
+  const vwapTone=vwapDeviation===null?"yellow":Math.abs(vwapDeviation)<0.03?"yellow":vwapDeviation>0?"green":"red";
+  set("spotVwapDeviation",vwapDeviation===null?"WARMING":(vwapDeviation>0?"+":"")+vwapDeviation.toFixed(3)+"%");
+  set("spotVwapPrice",vwapValue===null?"VWAP --":"VWAP $"+vwapValue.toFixed(5));
+  set("spotVwapMeta",vwap.ready?vwap.tradeCount+" Coinbase trades · "+Number(vwap.volumeXrp||0).toFixed(1)+" XRP · rolling 60m":"Coinbase 60m VWAP warming · "+Number(vwap.tradeCount||0)+" trades");
+  const vwapEl=document.getElementById("spotVwapDeviation");
+  if(vwapEl)vwapEl.className="value "+vwapTone;
+  const spotAligned=mfiPressure!==null&&vwapDeviation!==null&&Math.abs(mfiPressure)>=3&&Math.abs(vwapDeviation)>=0.03&&Math.sign(mfiPressure)===Math.sign(vwapDeviation);
+  const spotSide=spotAligned?(mfiPressure>0?"UP":"DOWN"):null;
+  const spotText=mfiValue===null||vwapDeviation===null?"MFI + VWAP · waiting for warmed spot indicators":spotAligned?"SPOT MFI + VWAP ALIGNED · "+spotSide+" · MFI "+mfiValue.toFixed(1)+" · VWAP deviation "+(vwapDeviation>0?"+":"")+vwapDeviation.toFixed(3)+"%": "SPOT MFI + VWAP MIXED · MFI "+mfiValue.toFixed(1)+" · VWAP deviation "+(vwapDeviation>0?"+":"")+vwapDeviation.toFixed(3)+"%";
+  set("cvdMfiVwapReading",spotText);
+  const spotReading=document.getElementById("cvdMfiVwapReading");
+  if(spotReading)spotReading.className="subtitle "+(spotAligned?(spotSide==="UP"?"green":"red"):"yellow");
   const available=rows.map(([key])=>{const w=windows[key]||{},d=Number(w.deltaContracts);return Number(w.trades||0)>0&&Number.isFinite(d)&&d!==0?Math.sign(d):0;}).filter(Boolean);
   const unique=[...new Set(available)];
   const alignment=available.length<2?"TIMEFRAME FLOW · collecting prints":unique.length===1?"TIMEFRAMES ALIGNED · "+(unique[0]>0?"UP":"DOWN"):"TIMEFRAMES MIXED · conflicting flow";
