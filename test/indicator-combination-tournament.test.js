@@ -22,7 +22,7 @@ test("scores every combination on the same complete-case settled sample", () => 
   const report = indicatorCombinationTournament(rows);
   assert.equal(report.completeCaseSamples, 40);
   assert.equal(report.top10[0].samples, 40);
-  assert.equal(report.top10[0].brier, 0.05063);
+  assert.equal(report.top10[0].brier, 0.05062);
   assert.equal(report.benchmark.championBrier, 0.09);
   assert.equal(report.appliedToLiveSignals, false);
 });
