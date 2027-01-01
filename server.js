@@ -73,7 +73,9 @@ let lastOrderbookSeq = null;
 const orderbookSync = createOrderbookSyncState();
 let orderbookNeedsSnapshot = true;
 let lastSnapshotRequestAt = 0;
+let lastCrossLogAt = 0;
 const SNAPSHOT_MIN_INTERVAL_MS = 15000;
+const CROSS_LOG_INTERVAL_MS = 15000;
 const orderbookRecoveryStats = { crossEvents: 0, recoveredEvents: 0, persistentEvents: 0, snapshotRequests: 0, snapshotsReceived: 0, sequenceGaps: 0, lastCrossAt: null, lastRecoveryMs: null, maxRecoveryMs: 0, lastSnapshotAt: null, lastSequenceGapAt: null, recentEvents: [] };
 const ORDERBOOK_EVENTS_FILE = path.join(__dirname, "data", "orderbook-events.json");
 function recordOrderbookEvent(type, details = {}) {
@@ -1131,11 +1133,17 @@ function updateOrderbookQuotes() {
     }
     if (duration >= 750) {
       requestOrderbookSnapshot();
-      console.log("ORDERBOOK CROSS:", JSON.stringify({
-        status: assessment.status, yesBid: bestYes, noBid: bestNo,
-        combinedBid: assessment.combinedBid, excess: assessment.excess,
-        durationMs: duration, action: "entries blocked; snapshot requested"
-      }));
+      // A crossed book can produce many updates per second. Keep the entry
+      // gate closed on every update, but emit diagnostics at most once per
+      // cooldown window so logs remain useful and do not amplify the storm.
+      if (now - lastCrossLogAt >= CROSS_LOG_INTERVAL_MS) {
+        lastCrossLogAt = now;
+        console.warn("ORDERBOOK CROSS (throttled):", JSON.stringify({
+          status: assessment.status, yesBid: bestYes, noBid: bestNo,
+          combinedBid: assessment.combinedBid, excess: assessment.excess,
+          durationMs: duration, action: "entries blocked; snapshot requested when cooldown permits"
+        }));
+      }
     }
   } else if (assessment.status === "clean") {
     if (activeCrossRecorded && crossedBookSince !== null) {
