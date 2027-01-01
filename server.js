@@ -914,17 +914,47 @@ async function settlePaperTrades() {
 
 // BROADCAST DASHBOARD UPDATES
 
-function broadcast() {
+// Coalesce high-frequency market updates before broadcasting. Kalshi orderbook
+// deltas can arrive far faster than a browser needs to redraw; sending every
+// delta can build an unbounded ws send queue for a slow or backgrounded client.
+const BROADCAST_INTERVAL_MS = 100;
+const MAX_CLIENT_BUFFERED_BYTES = 256 * 1024;
+let broadcastTimer = null;
+let broadcastSkippedBackpressure = 0;
+let broadcastSent = 0;
+
+function flushBroadcast() {
+  broadcastTimer = null;
   const payload = JSON.stringify({
     type: "snapshot",
     data: latest
   });
 
   for (const client of clients) {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(payload);
+    if (client.readyState !== WebSocket.OPEN) continue;
+    // A snapshot is replaceable by the next one. Drop this update instead of
+    // queueing more data behind a client that cannot keep up.
+    if (Number(client.bufferedAmount || 0) > MAX_CLIENT_BUFFERED_BYTES) {
+      broadcastSkippedBackpressure++;
+      continue;
+    }
+    try {
+      client.send(payload, error => {
+        if (error) {
+          console.warn("DASHBOARD WS SEND ERROR:", String(error.message || error).slice(0, 160));
+        }
+      });
+      broadcastSent++;
+    } catch (error) {
+      console.warn("DASHBOARD WS SEND FAILED:", String(error.message || error).slice(0, 160));
     }
   }
+}
+
+function broadcast() {
+  if (broadcastTimer) return;
+  broadcastTimer = setTimeout(flushBroadcast, BROADCAST_INTERVAL_MS);
+  if (broadcastTimer.unref) broadcastTimer.unref();
 }
 
 
