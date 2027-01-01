@@ -937,8 +937,10 @@ function updateTrendIndicator() {
     show("LIVE · BUILDING 1-MIN TREND", "Samples: " + ticks.length, "Collecting a full minute of fresh benchmark ticks before classifying direction.", "yellow");
     return;
   }
-  const up = ema5 > ema12 && change60 > 0;
-  const down = ema5 < ema12 && change60 < 0;
+  // Compare the EMA values actually calculated above; the old ema5/ema12 names
+  // were undefined and caused the live trend updater to throw after warm-up.
+  const up = ema9 > ema21 && change60 > 0;
+  const down = ema9 < ema21 && change60 < 0;
   const label = up ? "UPTREND · 1M" : down ? "DOWNTREND · 1M" : "SIDEWAYS / TRANSITION · 1M";
   const color = up ? "green" : down ? "red" : "yellow";
   const score = Math.min(100, Math.round(Math.abs(emaGap) * 180 + Math.abs(change60) * 25));
