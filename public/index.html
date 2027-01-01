@@ -320,23 +320,6 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     <div class="quick-tile"><div class="label">Kalshi / orderbook</div><div class="value yellow" id="quickFeed">Checking…</div></div>
   </div>
   <div class="subtitle" id="quickActivity" style="margin-top:12px">Waiting for live bot activity…</div>
-  <div class="quick-tile" id="entrySummary" style="margin-top:10px;padding:14px">
-    <div class="label">ATLAS ENTRY / EXIT</div>
-    <div id="atlasEntryAction" class="value yellow" style="font-size:22px;margin-top:7px">WAIT · COLLECTING LIVE DATA</div>
-    <div id="atlasEntryReason" class="subtitle" style="margin-top:5px">Checking live data and setup confirmation.</div>
-    <div id="atlasEntryAgreement" class="subtitle" style="margin-top:5px">TIMEFRAME CHECKS · waiting for 15s / 60s confirmation</div>
-    <div id="atlasExitRadar" class="subtitle" style="margin-top:6px">EXIT RADAR · no simulated position open</div>
-    <div id="atlasContractCall" class="subtitle" style="margin-top:5px">CONTRACT · WAITING FOR QUOTES</div>
-    <div id="atlasContractEdge" class="subtitle" style="margin-top:4px">Contract value comparison warming</div>
-    <div id="atlasEntryScore" class="subtitle" style="margin-top:5px">Setup strength --/100</div>
-  </div>
-  <div class="quick-tile" style="margin-top:14px">
-    <div class="label">Atlas · local autonomous decision engine</div>
-    <div class="value yellow" id="atlasState">Starting local engine…</div>
-    <div class="subtitle" id="atlasForecast" style="margin-top:7px">Building a fresh XRP/Kalshi model snapshot…</div>
-    <div class="subtitle" id="atlasScore" style="margin-top:7px">Resolved forecasts: 0 · Accuracy: --</div>
-    <div class="subtitle" id="atlasHealth" style="margin-top:7px">Local model · no external AI provider · paper-only.</div>
-  </div>
   <div class="quick-tile" id="cvdPanel" style="margin-top:10px;padding:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
       <div><div class="label">CVD · KALSHI ORDER FLOW</div><div class="subtitle" style="font-size:10px">Net taker contracts · UP (+) / DOWN (−)</div></div>
@@ -2080,27 +2063,7 @@ async function refreshPulseEdgeLab(){
 }
 refreshPulseEdgeLab();setInterval(refreshPulseEdgeLab,15000);
 </script>
-<script>
-let atlasEntryExitBusy=false;
-async function refreshAtlasEntryExit(){
- if(atlasEntryExitBusy)return;atlasEntryExitBusy=true;
- try{
-  const r=await fetch("/api/atlas-entry-exit?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(7000)});
-  if(!r.ok)throw new Error("HTTP "+r.status);const p=await r.json();
-  const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
-  const a=document.getElementById("atlasEntryAction");if(a){a.textContent=p.action||"WAIT";a.className="value "+(String(p.action).includes("BUY")?"green":String(p.action).includes("SELL")?"red":"yellow");}
-  set("atlasEntryReason",p.reason||"No decision reason");
-  set("atlasEntryAgreement","TIMEFRAME CHECKS · "+Number(p.signalAgreement&&p.signalAgreement.score||0)+"% PASSED · "+(p.signalAgreement&&p.signalAgreement.confirmed?"CONFIRMED":"WAITING FOR FOLLOW-THROUGH"));
-  set("atlasEntryChecks","SPOT · "+(p.checks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · ")+" | SETUP · "+(p.setupDetail&&p.setupDetail.confirmation||"--")+" | REV "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.reversal?p.setupDetail.reversal.state:"")+" | PB "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.score:"--")+"/100 "+(p.setupDetail&&p.setupDetail.pullback?p.setupDetail.pullback.state:"")+" | TREND "+(p.setupDetail&&p.setupDetail.trend||"--")+" | CONTRACT · "+(p.contractChecks||[]).map(x=>(x.ok?"✓ ":"× ")+x.detail).join(" · "));
-  set("atlasExitRadar","EXIT RADAR · "+(p.exitRadar&&p.exitRadar.long||"long --")+" · "+(p.exitRadar&&p.exitRadar.short||"short --"));
-  const c=document.getElementById("atlasContractCall");if(c){c.textContent=p.contractCall||"WAIT · CONTRACT EDGE UNKNOWN";c.className="value "+(String(p.contractCall).includes("WATCH")?"green":"yellow");}
-  const b=p.bestContract;set("atlasContractEdge",b?"Best side "+b.side+" · model "+Number(b.modelPct).toFixed(1)+"% vs ask "+Number(b.ask).toFixed(1)+"% · raw gap "+Number(b.edgePts).toFixed(1)+" pts":"No comparable model probability and ask quote available");
-  set("atlasEntryScore","Pulse setup strength "+Number(p.setupScore||0).toFixed(0)+"/100 · "+(p.entryType||"no setup")+" · "+(p.status||"unknown")+" · "+(p.disclaimer||"paper-only"));
- }catch(e){set("atlasEntryAction","ENTRY/EXIT API UNAVAILABLE");set("atlasEntryReason",String(e.message||e));}
- finally{atlasEntryExitBusy=false;}
-}
-refreshAtlasEntryExit();setInterval(refreshAtlasEntryExit,3000);
-</script>
+
 
 <script>
 let priceStrengthHistory=[];
