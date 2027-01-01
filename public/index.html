@@ -1572,7 +1572,22 @@ async function updateQuickPanel() {
     const tournament = intelligence.tournament || {};
     const ranked = tournament.ranked || [];
     const modelRows = Object.entries(tournament.models || {}).map(([name,m]) => name + ": " + (m.samples || 0) + " samples · " + (m.accuracy == null ? "--" : m.accuracy + "% acc") + " · " + (m.brier == null ? "--" : "Brier " + m.brier) + " · " + m.status);
-    $("atlasTournament").textContent = (ranked.length ? "Current qualifying leader: " + ranked[0].name + " (score " + ranked[0].rankScore + "). " : "No qualifying leader yet; minimum 30 settled samples per model. ") + modelRows.join(" | ");
+    const atlasTournamentEl = $("atlasTournament");
+    if (atlasTournamentEl) {
+      atlasTournamentEl.textContent = (ranked.length ? "Current qualifying leader: " + ranked[0].name + " (score " + ranked[0].rankScore + "). " : "No qualifying leader yet; minimum 30 settled samples per model. ") + modelRows.join(" | ");
+      const combinations = intelligence.combinationTournament || {};
+      const bestCombination = (combinations.top10 || [])[0];
+      atlasTournamentEl.textContent += " | 2/3-indicator combinations: " + (bestCombination
+        ? bestCombination.components.join(" + ") + " · Brier " + Number(bestCombination.brier).toFixed(4) + " · " + bestCombination.samples + " common settled samples"
+        : "collecting " + (combinations.completeCaseSamples || 0) + "/" + (combinations.minimumSample || 30) + " complete samples");
+      const adaptive = intelligence.adaptiveWeights || {};
+      const currentWeights = adaptive.regimes && adaptive.regimes[regime.regime];
+      atlasTournamentEl.textContent += " | " + (currentWeights
+        ? "Regime weights " + regime.regime + ": " + (currentWeights.ready
+          ? Object.entries(currentWeights.weights || {}).map(([name, weight]) => name + " " + (Number(weight) * 100).toFixed(1) + "%").join(", ")
+          : "collecting " + currentWeights.samples + "/" + currentWeights.minimumSample + " samples per component")
+        : "Regime weights warming") + " · research only";
+    }
     const comparison = intelligence.comparison || {};
     const champion = comparison.champion || {}, challenger = comparison.challenger || {};
     const metric = m => (m.brier == null ? "Brier --" : "Brier " + Number(m.brier).toFixed(4)) +
