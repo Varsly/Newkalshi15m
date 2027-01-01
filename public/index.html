@@ -350,7 +350,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
     </div>
     <div id="cvdMfiReading" class="subtitle" style="margin-top:9px">CVD + MFI · waiting for aligned spot and contract flow</div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:10px;background:#08111d;border:1px solid #1e3045;border-radius:9px">
-      <div><div class="label">KALSHI CONTRACT · ROLLING 60-MIN VWAP</div><div id="spotVwapMeta" class="subtitle" style="font-size:9px;margin-top:4px">Waiting for Kalshi YES/NO contract trades</div></div>
+      <div><div class="label">KALSHI CONTRACT · ACTIVE-MARKET VWAP</div><div id="spotVwapMeta" class="subtitle" style="font-size:9px;margin-top:4px">Waiting for Kalshi YES/NO contract trades</div></div>
       <div style="text-align:right"><div id="spotVwapDeviation" class="value yellow" style="font-size:20px;margin:0">--</div><div id="spotVwapPrice" class="subtitle" style="font-size:9px;margin-top:3px">VWAP --</div></div>
     </div>
     <div id="cvdMfiVwapReading" class="subtitle" style="margin-top:8px">MFI + VWAP · waiting for spot data</div>
@@ -2102,12 +2102,10 @@ async function refreshCvdPanel(){
   const yesVwap=yesSide.vwap||{},noVwap=noSide.vwap||{};
   const yesDev=yesVwap.ready&&Number.isFinite(Number(yesVwap.deviationPct))?Number(yesVwap.deviationPct):null;
   const noDev=noVwap.ready&&Number.isFinite(Number(noVwap.deviationPct))?Number(noVwap.deviationPct):null;
-  const yesPrice=yesSide.lastPrice,noPrice=noSide.lastPrice;
   const fmtDev=v=>v===null?"WARMING":(v>0?"+":"")+v.toFixed(3)+"%";
-  const fmtPrice=v=>v==null?"--":Number(v).toFixed(3)+"¢";
   set("spotVwapDeviation","YES "+fmtDev(yesDev)+" · NO "+fmtDev(noDev));
   set("spotVwapPrice","YES "+(yesVwap.value==null?"--":(Number(yesVwap.value)*100).toFixed(1)+"¢")+" VWAP · NO "+(noVwap.value==null?"--":(Number(noVwap.value)*100).toFixed(1)+"¢")+" VWAP");
-  set("spotVwapMeta","Kalshi prints · YES "+Number(yesVwap.tradeCount||0)+" / NO "+Number(noVwap.tradeCount||0)+" trades · rolling 60m");
+  set("spotVwapMeta","Kalshi prints · YES "+Number(yesVwap.tradeCount||0)+" / NO "+Number(noVwap.tradeCount||0)+" trades · current contract");
   const vwapEl=document.getElementById("spotVwapDeviation");
   const yesTone=yesDev===null?"yellow":Math.abs(yesDev)<0.03?"yellow":yesDev>0?"green":"red";
   if(vwapEl)vwapEl.className="value "+yesTone;
