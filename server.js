@@ -1879,7 +1879,7 @@ app.get("/api/diagnostics", (req, res) => {
 
 app.get("/api/xrp-history", (req, res) => {
   res.set("Cache-Control", "no-store");
-  const cutoff = Date.now() - 4 * 60 * 60 * 1000;
+  const cutoff = Date.now() - 1 * 60 * 60 * 1000;
   // The chart needs the continuous one-second benchmark sampler, not paperHistory.
   // paperHistory is only appended during paper-engine evaluations and can remain
   // near 60 points even while the live XRP feed and shadow sampler are healthy.
@@ -1888,7 +1888,7 @@ app.get("/api/xrp-history", (req, res) => {
     .filter(p => Number(p.time) >= cutoff && Number.isFinite(Number(p.price)) && Number(p.price) > 0)
     .map(p => ({ time: Number(p.time), price: Number(p.price) }));
   res.json({
-    window: "4h",
+    window: "1h",
     available: points.length >= 2,
     source: chartSource === shadowHistory ? "live_one_second_shadow_sampler" : "paper_history_fallback",
     points,
