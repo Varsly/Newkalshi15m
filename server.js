@@ -330,7 +330,7 @@ function evaluateShadowModels() {
   const cfAverage = latest.cfSettlement && latest.cfSettlement.rolling60s;
   const cfOpeningAverage = latest.cfSettlement && latest.cfSettlement.opening60s;
   const cfSettlementProjection = buildCfSettlementProjection({
-    price, strike: modelStrike,
+    price, strike,
     settlementAverage: cfAverage && cfAverage.value,
     settlementAverageAgeMs: cfAverage ? sampledAt - Number(cfAverage.windowEndExclusiveMs) : null,
     settlementAverageWindowSize: cfAverage && cfAverage.windowSize,
