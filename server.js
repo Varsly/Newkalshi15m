@@ -71,6 +71,7 @@ let subId = 1;
 let tickerSid = null;
 let orderbookSid = null;
 let tradeSid = null;
+const pendingMarketSubscriptionChannels = new Set();
 const cvdEngine = createKalshiCvdEngine();
 const spotMfiEngine = createXrpSpotMfiEngine();
 let cf5hzSid = null;
@@ -1287,6 +1288,24 @@ function updateOrderbookQuotes() {
   broadcast();
 }
 
+// Subscribe any market channels that are not active yet. This is also used by
+// market refresh so a REST 429 during startup cannot permanently skip the book.
+function subscribeMissingMarketChannels(ticker) {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !ticker) return;
+  const channelSids = { ticker: tickerSid, orderbook_delta: orderbookSid, trade: tradeSid };
+  const channels = Object.entries(channelSids)
+    .filter(([channel, sid]) => sid === null && !pendingMarketSubscriptionChannels.has(channel))
+    .map(([channel]) => channel);
+  if (!channels.length) return;
+  for (const channel of channels) pendingMarketSubscriptionChannels.add(channel);
+  console.info("MARKET CHANNEL SUBSCRIBE REQUESTED:", JSON.stringify({ ticker, channels }));
+  ws.send(JSON.stringify({
+    id: subId++,
+    cmd: "subscribe",
+    params: { channels, market_tickers: [ticker] }
+  }));
+}
+
 // CHECK FOR NEW XRP MARKET
 
 async function refreshActiveMarket() {
@@ -1345,29 +1364,23 @@ async function refreshActiveMarket() {
     // ADD NEW TICKER MARKET
 
     // The public strike feed remains available when WS is offline.
-    if (ws && ws.readyState === WebSocket.OPEN && tickerSid && orderbookSid) {
-      for (const sid of [tickerSid, orderbookSid, tradeSid].filter(sid => sid !== null)) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const activeSids = [tickerSid, orderbookSid, tradeSid].filter(sid => sid !== null);
+      for (const sid of activeSids) {
         ws.send(JSON.stringify({
           id: subId++,
           cmd: "update_subscription",
-          params: {
-            sids: [sid],
-            market_tickers: [newTicker],
-            action: "add_markets"
-          }
+          params: { sids: [sid], market_tickers: [newTicker], action: "add_markets" }
         }));
       }
-      requestOrderbookSnapshot();
+      subscribeMissingMarketChannels(newTicker);
+      if (orderbookSid) requestOrderbookSnapshot();
       if (oldTicker) {
-        for (const sid of [tickerSid, orderbookSid, tradeSid].filter(sid => sid !== null)) {
+        for (const sid of activeSids) {
           ws.send(JSON.stringify({
             id: subId++,
             cmd: "update_subscription",
-            params: {
-              sids: [sid],
-              market_tickers: [oldTicker],
-              action: "delete_markets"
-            }
+            params: { sids: [sid], market_tickers: [oldTicker], action: "delete_markets" }
           }));
         }
       }
@@ -1417,6 +1430,7 @@ function connect() {
       tickerSid = null;
       orderbookSid = null;
       tradeSid = null;
+      pendingMarketSubscriptionChannels.clear();
       cf5hzSid = null;
       cf1hzSid = null;
 
@@ -1470,22 +1484,8 @@ function connect() {
         }));
         console.info("CF SUBSCRIBE REQUESTED: XRPUSD_RTI on 5Hz and 1Hz channels");
 
-        // SUBSCRIBE TO TICKER AND ORDERBOOK
-
-        ws.send(JSON.stringify({
-          id: subId++,
-          cmd: "subscribe",
-          params: {
-            channels: [
-              "ticker",
-              "orderbook_delta",
-              "trade"
-            ],
-            market_tickers: [
-              latest.marketTicker
-            ]
-          }
-        }));
+        // Subscribe independently through one helper also used by market refresh.
+        subscribeMissingMarketChannels(latest.marketTicker);
 
       } catch (error) {
         console.error("INITIAL MARKET LOAD FAILED:", error.message);
@@ -1518,15 +1518,14 @@ function connect() {
             message.msg.channel === "orderbook_delta"
           ) {
             orderbookSid = message.msg.sid;
-
-            console.log(
-              "ORDERBOOK SID:",
-              orderbookSid
-            );
+            pendingMarketSubscriptionChannels.delete("orderbook_delta");
+            console.log("ORDERBOOK SID:", orderbookSid);
+            // The initial snapshot must be requested after the server assigns the SID.
+            requestOrderbookSnapshot();
           }
 
-          if (message.msg.channel === "ticker") { tickerSid = message.msg.sid; console.log("TICKER SID:", tickerSid); }
-          if (message.msg.channel === "trade") { tradeSid = message.msg.sid; console.log("TRADE SID:", tradeSid); }
+          if (message.msg.channel === "ticker") { tickerSid = message.msg.sid; pendingMarketSubscriptionChannels.delete("ticker"); console.log("TICKER SID:", tickerSid); }
+          if (message.msg.channel === "trade") { tradeSid = message.msg.sid; pendingMarketSubscriptionChannels.delete("trade"); console.log("TRADE SID:", tradeSid); }
           if (message.msg.channel === "cfbenchmarks_value_5hz") { cf5hzSid = message.msg.sid; console.log("CF 5HZ SUBSCRIBED:", cf5hzSid, "requested XRPUSD_RTI; requesting indexlist"); ws.send(JSON.stringify({ id: subId++, cmd: "update_subscription", params: { sid: cf5hzSid, action: "indexlist" } })); }
           if (message.msg.channel === "cfbenchmarks_value") { cf1hzSid = message.msg.sid; console.log("CF 1HZ SUBSCRIBED:", cf1hzSid, "requested XRPUSD_RTI; requesting indexlist"); ws.send(JSON.stringify({ id: subId++, cmd: "update_subscription", params: { sid: cf1hzSid, action: "indexlist" } })); }
         }
@@ -1804,6 +1803,7 @@ function connect() {
       tickerSid = null;
       orderbookSid = null;
       tradeSid = null;
+      pendingMarketSubscriptionChannels.clear();
       cf5hzSid = null;
       cf1hzSid = null;
 
