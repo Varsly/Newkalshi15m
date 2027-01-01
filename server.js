@@ -9,6 +9,7 @@ const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
 const { createOrderbookSyncState } = require("./lib/orderbook-sync");
 const { snapshotRetryDelay } = require("./lib/orderbook-recovery");
+const { bufferOrderbookDelta, replayBufferedOrderbookDeltas } = require("./lib/orderbook-recovery-buffer");
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
 const { createXrpSpotMfiEngine } = require("./lib/xrp-spot-mfi");
 const { shouldRecoverCfFeed, buildCfRecoveryCommands } = require("./lib/cf-feed-recovery");
@@ -74,6 +75,7 @@ let cf5hzSid = null;
 let cf1hzSid = null;
 let lastCfRecoveryAt = 0;
 let lastOrderbookSeq = null;
+let pendingOrderbookDeltas = [];
 const orderbookSync = createOrderbookSyncState();
 let orderbookNeedsSnapshot = true;
 let lastSnapshotRequestAt = 0;
@@ -1173,7 +1175,7 @@ function updateOrderbookQuotes() {
         }));
       }
     }
-  } else if (assessment.status === "clean") {
+  } else if (assessment.status === "clean" && orderbookSync.isReady()) {
     cancelOrderbookSnapshotRetry();
     if (activeCrossRecorded && crossedBookSince !== null) {
       const recoveredMs = now - crossedBookSince;
@@ -1194,6 +1196,11 @@ function updateOrderbookQuotes() {
     orderbookHealth.lastTrustedAt = new Date(now).toISOString();
     clearError("Order book crossed or out of sync");
     orderbookNeedsSnapshot = false;
+  } else if (assessment.status === "clean") {
+    orderbookHealth.status = "awaiting_snapshot";
+    orderbookHealth.crossDurationMs = 0;
+    orderbookHealth.note = "Quotes are clean, but sequence recovery is incomplete; waiting for a synchronized snapshot.";
+    orderbookNeedsSnapshot = true;
   } else {
     orderbookHealth.status = "incomplete";
     orderbookHealth.crossDurationMs = 0;
@@ -1256,8 +1263,9 @@ async function refreshActiveMarket() {
     latest.marketCloseTime = market.close_time ?? null;
     clearOrderbook();
 
-    // Keep lastOrderbookSeq: the same orderbook subscription SID survives
-    // market rollover, so its sequence counter must remain monotonic.
+    // Keep the subscription-wide sequence watermark, but discard buffered
+    // deltas from the previous market; the new market needs its own snapshot.
+    pendingOrderbookDeltas = [];
     orderbookNeedsSnapshot = true;
 
     // ADD NEW TICKER MARKET
@@ -1336,6 +1344,7 @@ function connect() {
       cf1hzSid = null;
 
       lastOrderbookSeq = null;
+      pendingOrderbookDeltas = [];
       orderbookNeedsSnapshot = true;
 
       clearOrderbook();
@@ -1545,132 +1554,133 @@ function connect() {
           ) {
             if (!shouldAcceptOrderbookSnapshot(message.seq, lastOrderbookSeq)) {
               console.warn("STALE ORDERBOOK SNAPSHOT IGNORED:", JSON.stringify({
-                incomingSeq: message.seq, lastSeq: lastOrderbookSeq, ticker
+                incomingSeq: message.seq, lastSeq: lastOrderbookSeq, ticker,
+                bufferedDeltas: pendingOrderbookDeltas.length
               }));
               orderbookNeedsSnapshot = true;
               requestOrderbookSnapshot();
               return;
             }
-            lastOrderbookSeq = message.seq;
             if (ticker === latest.marketTicker) {
               orderbookRecoveryStats.snapshotsReceived++;
               orderBook.yes = {};
               orderBook.no = {};
 
-              for (
-                const level of (
-                  data.yes_dollars_fp || []
-                )
-              ) {
+              for (const level of (data.yes_dollars_fp || [])) {
                 const price = String(level[0]);
                 const size = Number(level[1]);
+                if (Number.isFinite(size) && size > 0) orderBook.yes[price] = size;
+              }
 
-                if (
-                  Number.isFinite(size) &&
-                  size > 0
-                ) {
-                  orderBook.yes[price] = size;
+              for (const level of (data.no_dollars_fp || [])) {
+                const price = String(level[0]);
+                const size = Number(level[1]);
+                if (Number.isFinite(size) && size > 0) orderBook.no[price] = size;
+              }
+
+              // Deltas can arrive while get_snapshot is in flight. Replay the
+              // contiguous tail after the snapshot instead of advancing the
+              // watermark while silently discarding those updates.
+              const replay = replayBufferedOrderbookDeltas(message.seq, pendingOrderbookDeltas);
+              for (const deltaMessage of replay.applied) {
+                const deltaData = deltaMessage.data || {};
+                if (deltaMessage.ticker !== latest.marketTicker) continue;
+                const side = deltaData.side;
+                const price = String(deltaData.price_dollars);
+                const delta = Number(deltaData.delta_fp);
+                if ((side === "yes" || side === "no") && Number.isFinite(delta)) {
+                  const book = orderBook[side];
+                  const newSize = (book[price] || 0) + delta;
+                  if (newSize <= 0) delete book[price];
+                  else book[price] = newSize;
                 }
               }
 
-              for (
-                const level of (
-                  data.no_dollars_fp || []
-                )
-              ) {
-                const price = String(level[0]);
-                const size = Number(level[1]);
-
-                if (
-                  Number.isFinite(size) &&
-                  size > 0
-                ) {
-                  orderBook.no[price] = size;
-                }
+              pendingOrderbookDeltas = replay.remaining;
+              lastOrderbookSeq = replay.lastSeq;
+              if (replay.complete) {
+                orderbookSync.snapshotApplied();
+                orderbookNeedsSnapshot = false;
+                cancelOrderbookSnapshotRetry();
+              } else {
+                orderbookSync.reset();
+                orderbookNeedsSnapshot = true;
+                recordOrderbookEvent("snapshot_replay_gap", {
+                  snapshotSeq: message.seq,
+                  lastContiguousSeq: replay.lastSeq,
+                  missingSeq: replay.missingSeq,
+                  bufferedDeltas: pendingOrderbookDeltas.length
+                });
               }
 
-              orderbookSync.snapshotApplied();
-              orderbookNeedsSnapshot = false;
-
-              console.log(
-                "ORDERBOOK SNAPSHOT RECEIVED:",
-                ticker,
-                "SEQ:",
-                message.seq
-              );
+              console.log("ORDERBOOK SNAPSHOT RECEIVED:", ticker, "SEQ:", message.seq,
+                "bufferedReplayed:", replay.applied.length, "recovered:", replay.complete);
 
               updateOrderbookQuotes();
-              // Re-evaluate the paper gate as soon as a synchronized book update arrives,
-              // not only on the next benchmark tick. evaluatePaperEntry checks tick freshness.
+              if (!replay.complete) {
+                orderbookNeedsSnapshot = true;
+                orderbookHealth.status = "sequence_recovery_pending";
+                orderbookHealth.note = "Replacement snapshot still left a sequence hole; another snapshot is required.";
+                requestOrderbookSnapshot();
+              }
               evaluatePaperEntry();
+            } else {
+              // Snapshots for the prior market still advance the subscription-wide
+              // sequence watermark, but never replace the active market's book.
+              lastOrderbookSeq = message.seq;
             }
           }
 
           // ORDERBOOK DELTA
 
           else {
-            const sequenceState = classifyOrderbookDelta(message.seq, lastOrderbookSeq);
+            const incomingSeq = Number(message.seq);
+            if (!orderbookSync.canApplyDelta()) {
+              if (lastOrderbookSeq === null || incomingSeq > lastOrderbookSeq) {
+                pendingOrderbookDeltas = bufferOrderbookDelta(pendingOrderbookDeltas, {
+                  seq: incomingSeq, ticker, data
+                });
+              }
+              return;
+            }
 
+            const sequenceState = classifyOrderbookDelta(incomingSeq, lastOrderbookSeq);
             if (sequenceState === "stale") {
               console.warn("STALE ORDERBOOK DELTA IGNORED:", JSON.stringify({
-                incomingSeq: message.seq, lastSeq: lastOrderbookSeq, ticker
+                incomingSeq, lastSeq: lastOrderbookSeq, ticker
               }));
               return;
             }
 
             if (sequenceState !== "next") {
-              console.log(
-                "ORDERBOOK SEQUENCE GAP:",
-                lastOrderbookSeq,
-                "->",
-                message.seq,
-                "state:",
-                sequenceState
-              );
-
+              console.warn("ORDERBOOK SEQUENCE GAP:", lastOrderbookSeq, "->", incomingSeq, "state:", sequenceState);
               const previousSeq = lastOrderbookSeq;
-              lastOrderbookSeq = message.seq;
+              pendingOrderbookDeltas = bufferOrderbookDelta(pendingOrderbookDeltas, {
+                seq: incomingSeq, ticker, data
+              });
               orderbookNeedsSnapshot = true;
               orderbookRecoveryStats.sequenceGaps++;
               orderbookRecoveryStats.lastSequenceGapAt = new Date().toISOString();
-              recordOrderbookEvent("sequence_gap", { previousSeq, receivedSeq: message.seq, sequenceState });
-
+              recordOrderbookEvent("sequence_gap", {
+                previousSeq, receivedSeq: incomingSeq, sequenceState,
+                bufferedDeltas: pendingOrderbookDeltas.length
+              });
               clearOrderbook();
               requestOrderbookSnapshot();
+              return;
+            }
 
-            } else {
-              lastOrderbookSeq = message.seq;
-
-              if (
-                ticker === latest.marketTicker &&
-                orderbookSync.canApplyDelta()
-              ) {
-                const side = data.side;
-                const price = String(
-                  data.price_dollars
-                );
-
-                const delta = Number(
-                  data.delta_fp
-                );
-
-                if (
-                  (side === "yes" || side === "no") &&
-                  Number.isFinite(delta)
-                ) {
-                  const book = orderBook[side];
-
-                  const newSize =
-                    (book[price] || 0) + delta;
-
-                  if (newSize <= 0) {
-                    delete book[price];
-                  } else {
-                    book[price] = newSize;
-                  }
-
-                  updateOrderbookQuotes();
-                }
+            lastOrderbookSeq = incomingSeq;
+            if (ticker === latest.marketTicker) {
+              const side = data.side;
+              const price = String(data.price_dollars);
+              const delta = Number(data.delta_fp);
+              if ((side === "yes" || side === "no") && Number.isFinite(delta)) {
+                const book = orderBook[side];
+                const newSize = (book[price] || 0) + delta;
+                if (newSize <= 0) delete book[price];
+                else book[price] = newSize;
+                updateOrderbookQuotes();
               }
             }
           }
@@ -1704,6 +1714,7 @@ function connect() {
       cf1hzSid = null;
 
       lastOrderbookSeq = null;
+      pendingOrderbookDeltas = [];
       orderbookNeedsSnapshot = true;
 
       clearOrderbook();
