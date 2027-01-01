@@ -5,6 +5,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
+const { buildCfSettlementProjection, scoreCfSettlementProjections } = require("./lib/cf-settlement-model");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { normalizeOrderbookPriceKey } = require("./lib/orderbook-price-key");
 const { isMaterialOrderbookSize } = require("./lib/orderbook-size");
@@ -147,6 +148,7 @@ const latest = {
   cfPrice: null,
   cfTimestamp: null,
   cfSettlement: null,
+  cfSettlementChallenger: null,
   marketOpenTime: null,
   indexDiagnostics,
   marketTicker: null,
@@ -325,6 +327,20 @@ function evaluateShadowModels() {
     lastSampleAt: historyNewestAt === null ? null : new Date(historyNewestAt).toISOString()
   };
   let forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted, spotMfi: contractIndicatorEngine.snapshot(sampledAt).sides.yes });
+  const cfAverage = latest.cfSettlement && latest.cfSettlement.rolling60s;
+  const cfOpeningAverage = latest.cfSettlement && latest.cfSettlement.opening60s;
+  const cfSettlementProjection = buildCfSettlementProjection({
+    price, strike: modelStrike,
+    settlementAverage: cfAverage && cfAverage.value,
+    settlementAverageAgeMs: cfAverage ? sampledAt - Number(cfAverage.windowEndExclusiveMs) : null,
+    settlementAverageWindowSize: cfAverage && cfAverage.windowSize,
+    openingAverage: cfOpeningAverage && cfOpeningAverage.value,
+    secondsLeft,
+    return30sPct: forecast && forecast.features && forecast.features.return30sPct,
+    return90sPct: forecast && forecast.features && forecast.features.return90sPct,
+    volatility30sPct: forecast && forecast.features && forecast.features.volatility30sRmsPct
+  });
+  latest.cfSettlementChallenger = cfSettlementProjection;
   if (!forecast) {
     shadowEngineStatus.state = "warming";
     shadowEngineStatus.reason = !baseline30
@@ -337,6 +353,7 @@ function evaluateShadowModels() {
     }
     return;
   }
+  forecast.cfSettlementProjection = cfSettlementProjection;
   const rawForecast = forecast;
   const directional = extractDirectionalFeatures(shadowHistory, Number(latest.cfPrice), sampledAt);
   const directionModel = currentShadowDirectionModel(directional.features);
@@ -392,6 +409,7 @@ function shadowModelStats() {
     Array.isArray(p.directionFeatures)).length;
   const directionModel = trainLogistic(shadowJournal.predictions);
   return { engine: { ...shadowEngineStatus }, ...scoreShadowForecasts(shadowJournal.predictions),
+    cfSettlementScorecard: scoreCfSettlementProjections(shadowJournal.predictions),
     directionalScorecard: scoreDirectional(shadowJournal.predictions),
     directionalTraining: { status: directionModel.status, samples: directionModel.samples, minSamples: directionModel.minSamples, inSampleAccuracy: directionModel.inSampleAccuracy, autoPromotion: false },
     directionalResolved15m: directionResolved, modelVersion: "shadow-ensemble-v2-direction",
@@ -1373,6 +1391,7 @@ async function refreshActiveMarket() {
     );
 
     latest.marketTicker = newTicker;
+    latest.cfSettlementChallenger = null;
     cvdEngine.setMarket(newTicker);
     contractIndicatorEngine.setMarket(newTicker);
     latest.marketStatus = market.status;
