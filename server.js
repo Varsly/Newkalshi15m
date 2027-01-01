@@ -113,6 +113,7 @@ let lastTrustedBookAt = null;
 let lastTrustedBookQuotes = null;
 const orderbookHealth = { status: "awaiting_snapshot", combinedBid: null, excess: null, crossDurationMs: 0, lastTrustedAt: null, lastSnapshotRequestAt: null, note: "Waiting for a synchronized Kalshi orderbook snapshot." };
 let refreshingMarket = false;
+let lastMarketLookupDiagnostics = { attemptedAt: null, completedAt: null, durationMs: null, queryMode: null, returnedCount: 0, currentCandidateCount: 0, selectedTicker: null, selectedStatus: null, selectedCloseTime: null, lastError: null };
 
 const orderBook = {
   yes: {},
@@ -1035,39 +1036,76 @@ function signedHeaders(pathToSign) {
 // GET ACTIVE XRP MARKET
 
 async function getActiveMarket() {
-  const response = await fetch(
-    REST_BASE + "/markets?series_ticker=KXXRP15M&status=open&limit=100",
-    { headers: { "Accept": "application/json" } }
-  );
+  const startedAt = Date.now();
+  const baseUrl = REST_BASE + "/markets?series_ticker=KXXRP15M";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  if (typeof timeout.unref === "function") timeout.unref();
 
-  if (!response.ok) {
-    throw new Error("Kalshi public market REST HTTP " + response.status);
+  async function readMarkets(url, mode) {
+    const response = await fetch(url, {
+      headers: { "Accept": "application/json" },
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error("Kalshi market REST HTTP " + response.status + " (" + mode + ")");
+    const body = await response.json();
+    return Array.isArray(body.markets) ? body.markets : [];
   }
 
-  const body = await response.json();
-  const markets = Array.isArray(body.markets) ? body.markets : [];
-  const now = Date.now();
+  try {
+    let markets = await readMarkets(baseUrl + "&status=open&limit=100", "status=open");
+    let queryMode = "status=open";
+    let now = Date.now();
+    const isCurrent = m => {
+      if (!m || typeof m.ticker !== "string" || !m.ticker.startsWith("KXXRP15M-")) return false;
+      const open = m.open_time ? Date.parse(m.open_time) : NaN;
+      const close = m.close_time ? Date.parse(m.close_time) : NaN;
+      const status = String(m.status || "").toLowerCase();
+      return ["active", "open"].includes(status) &&
+        (!Number.isFinite(open) || open <= now) &&
+        Number.isFinite(close) && close > now;
+    };
+    let live = markets.filter(isCurrent);
 
-  const live = markets.filter(m => {
-    const open = m.open_time ? Date.parse(m.open_time) : NaN;
-    const close = m.close_time ? Date.parse(m.close_time) : NaN;
-    return (!Number.isFinite(open) || open <= now) &&
-      (!Number.isFinite(close) || close > now);
-  });
+    // Retry the same series without the status filter if the filtered listing
+    // temporarily omits it. Still require an explicitly active/open current contract.
+    if (!live.length) {
+      markets = await readMarkets(baseUrl + "&limit=100", "unfiltered-fallback");
+      queryMode = "unfiltered-fallback";
+      now = Date.now();
+      live = markets.filter(isCurrent);
+    }
 
-  const candidates = live.length ? live : markets;
-  candidates.sort((a, b) =>
-    (Date.parse(b.open_time || b.created_time || 0) || 0) -
-    (Date.parse(a.open_time || a.created_time || 0) || 0)
-  );
-
-  const market =
-    candidates.find(m => m.status === "active") ||
-    candidates.find(m => m.status === "open") ||
-    candidates[0];
-
-  if (!market) throw new Error("No current open KXXRP15M market returned by Kalshi");
-  return market;
+    live.sort((a, b) => (Date.parse(b.open_time || b.created_time || 0) || 0) -
+      (Date.parse(a.open_time || a.created_time || 0) || 0));
+    const market = live[0] || null;
+    lastMarketLookupDiagnostics = {
+      attemptedAt: new Date(startedAt).toISOString(),
+      completedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+      queryMode,
+      returnedCount: markets.length,
+      currentCandidateCount: live.length,
+      selectedTicker: market?.ticker || null,
+      selectedStatus: market?.status || null,
+      selectedCloseTime: market?.close_time || null,
+      lastError: null
+    };
+    if (!market) throw new Error("No current active KXXRP15M market; returned=" + markets.length + "; query=" + queryMode);
+    return market;
+  } catch (error) {
+    lastMarketLookupDiagnostics = {
+      ...lastMarketLookupDiagnostics,
+      attemptedAt: new Date(startedAt).toISOString(),
+      completedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+      selectedTicker: null,
+      lastError: error.name === "AbortError" ? "Kalshi market lookup timed out after 8000ms" : error.message
+    };
+    throw new Error(lastMarketLookupDiagnostics.lastError);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 
@@ -1338,6 +1376,7 @@ async function refreshActiveMarket() {
     broadcast();
 
   } catch (error) {
+    console.error("MARKET REFRESH FAILED:", error.message);
     setError(
       "Market refresh error: " + error.message
     );
@@ -1449,6 +1488,7 @@ function connect() {
         }));
 
       } catch (error) {
+        console.error("INITIAL MARKET LOAD FAILED:", error.message);
         setError(error);
       }
     });
@@ -2135,6 +2175,24 @@ app.get("/api/prediction-stats", (req, res) => {
 app.get("/api/predictions", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ predictions: predictionJournal.predictions.slice(-100).reverse(), updatedAt: predictionJournal.updatedAt });
+});
+
+// Read-only market bootstrap diagnostics; never substitutes or invents a contract.
+app.get("/api/market-health", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({
+    lookup: { ...lastMarketLookupDiagnostics },
+    activeMarket: {
+      ticker: latest.marketTicker,
+      status: latest.marketStatus,
+      strike: latest.strike,
+      strikeSource: latest.strikeSource,
+      strikeReason: latest.strikeReason,
+      strikeType: latest.strikeType,
+      closeTime: latest.marketCloseTime
+    },
+    paperOnly: true
+  });
 });
 
 // Dedicated official Kalshi contract strike endpoint.
