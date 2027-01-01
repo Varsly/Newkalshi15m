@@ -24,6 +24,7 @@ const { buildEntryExit } = require("./lib/atlas-entry-exit");
 const { evaluateValue } = require("./lib/atlas-value");
 const { buildAtlasHealth } = require("./lib/atlas-health");
 const { resolveMarketStrike } = require("./lib/market-strike");
+const { createCfSettlementTracker } = require("./lib/cf-settlement");
 const { getMissingMarketChannels } = require("./lib/market-subscription");
 const { canManagePaperExit } = require("./lib/paper-exit-market");
 const { createSettlementCheckScheduler } = require("./lib/settlement-check-scheduler");
@@ -77,6 +78,7 @@ let orderbookSid = null;
 let tradeSid = null;
 const pendingMarketSubscriptionChannels = new Set();
 const cvdEngine = createKalshiCvdEngine();
+const cfSettlementTracker = createCfSettlementTracker();
 const contractIndicatorEngine = createKalshiContractIndicatorEngine();
 let cf5hzSid = null;
 let cf1hzSid = null;
@@ -144,6 +146,8 @@ const latest = {
   connected: false,
   cfPrice: null,
   cfTimestamp: null,
+  cfSettlement: null,
+  marketOpenTime: null,
   indexDiagnostics,
   marketTicker: null,
   yesBid: null,
@@ -1354,6 +1358,9 @@ async function refreshActiveMarket() {
       latest.strikeType = market.strike_type ?? null;
       latest.strikeUpdatedAt = Date.now();
       latest.marketCloseTime = market.close_time ?? null;
+      latest.marketOpenTime = market.open_time ?? null;
+      cfSettlementTracker.setMarket({ ticker: newTicker, openTime: market.open_time, strike: latest.strike });
+      latest.cfSettlement = cfSettlementTracker.snapshot();
       broadcast();
       return;
     }
@@ -1379,6 +1386,9 @@ async function refreshActiveMarket() {
     latest.strikeType = market.strike_type ?? null;
     latest.strikeUpdatedAt = Date.now();
     latest.marketCloseTime = market.close_time ?? null;
+    latest.marketOpenTime = market.open_time ?? null;
+    cfSettlementTracker.setMarket({ ticker: newTicker, openTime: market.open_time, strike: latest.strike });
+    latest.cfSettlement = cfSettlementTracker.snapshot();
     clearOrderbook();
 
     // Keep the subscription-wide sequence watermark, but discard buffered
@@ -1567,6 +1577,10 @@ function connect() {
             return;
           }
           const indexId = data.index_id || data.indexId || cf.index_id || cf.indexId || cf.id || cf.index;
+          // The 1Hz CF channel carries settlement averages that are absent from the 5Hz tick channel.
+          // Track them independently so a slightly older 1Hz timestamp cannot be discarded by the 5Hz spot watermark.
+          const cfSettlementChanged = cfSettlementTracker.ingest(message);
+          if (cfSettlementChanged) latest.cfSettlement = cfSettlementTracker.snapshot();
           const value = data.value_usd ?? data.value ?? data.index_value ?? data.price ??
             data.cfbenchmarks_value ?? cf.value_usd ?? cf.value ?? cf.index_value ??
             cf.price ?? cf.cfbenchmarks_value ?? cf.data?.value ?? cf.data?.price;
@@ -1591,6 +1605,7 @@ function connect() {
           else if (sourceTimestamp > Date.now() + 30000) reject = "future-feed-timestamp";
           else if (sourceTimestamp < Number(latest.cfTimestamp || 0)) reject = "older-tick-would-overwrite-newer";
           if (reject) {
+            if (cfSettlementChanged) broadcast();
             indexDiagnostics.lastRejectedIndexReason = reject;
             if (indexDiagnostics.validIndexTickCount === 0 || reject !== "older-tick-would-overwrite-newer") {
               console.warn("CF INDEX REJECT:", reject, JSON.stringify({
