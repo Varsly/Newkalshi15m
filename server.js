@@ -116,6 +116,8 @@ let lastTrustedBookAt = null;
 let lastTrustedBookQuotes = null;
 const orderbookHealth = { status: "awaiting_snapshot", combinedBid: null, excess: null, crossDurationMs: 0, lastTrustedAt: null, lastSnapshotRequestAt: null, note: "Waiting for a synchronized Kalshi orderbook snapshot." };
 let refreshingMarket = false;
+let marketRefreshFailureCount = 0;
+let marketRefreshRetryAt = 0;
 let lastMarketLookupDiagnostics = { attemptedAt: null, completedAt: null, durationMs: null, queryMode: null, returnedCount: 0, currentCandidateCount: 0, selectedTicker: null, selectedStatus: null, selectedCloseTime: null, lastError: null };
 
 const orderBook = {
@@ -1309,7 +1311,7 @@ function subscribeMissingMarketChannels(ticker) {
 // CHECK FOR NEW XRP MARKET
 
 async function refreshActiveMarket() {
-  if (refreshingMarket) {
+  if (refreshingMarket || Date.now() < marketRefreshRetryAt) {
     return;
   }
 
@@ -1317,6 +1319,8 @@ async function refreshActiveMarket() {
 
   try {
     const market = await getActiveMarket();
+    marketRefreshFailureCount = 0;
+    marketRefreshRetryAt = 0;
 
     const oldTicker = latest.marketTicker;
     const newTicker = market.ticker;
@@ -1392,7 +1396,10 @@ async function refreshActiveMarket() {
     broadcast();
 
   } catch (error) {
-    console.error("MARKET REFRESH FAILED:", error.message);
+    marketRefreshFailureCount = Math.min(6, marketRefreshFailureCount + 1);
+    const backoffMs = Math.min(120000, 15000 * (2 ** (marketRefreshFailureCount - 1)));
+    marketRefreshRetryAt = Date.now() + backoffMs;
+    console.error("MARKET REFRESH FAILED:", error.message, "retryInMs=" + backoffMs, "failureCount=" + marketRefreshFailureCount);
     setError(
       "Market refresh error: " + error.message
     );
@@ -2252,7 +2259,7 @@ wss.on("connection", client => {
 refreshActiveMarket();
 runSelfLearningCycle();
 setInterval(runSelfLearningCycle, SELF_LEARNING_INTERVAL_MS);
-setInterval(refreshActiveMarket, 2000);
+setInterval(refreshActiveMarket, 5000); // Backoff gate prevents REST polling during rate-limit cooldowns.
 setInterval(settlePaperTrades, 15000);
 
 
