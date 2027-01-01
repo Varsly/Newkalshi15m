@@ -195,3 +195,23 @@ test("requires enough prior and recent samples before classifying a sweep", () =
   assert.equal(result.side, null);
   assert.equal(result.reason, "INSUFFICIENT_WINDOW");
 });
+
+
+test("detects bullish EMA9 reclaim after a pullback", () => {
+  const { detectEmaReclaim } = require("../lib/pulse-scalping");
+  assert.equal(detectEmaReclaim([100, 99.9, 100.1], 100, "UP"), true);
+  assert.equal(detectEmaReclaim([100.1, 99.9, 100.1], 100, "UP"), true);
+});
+
+test("detects bearish EMA9 rejection after a counter-trend bounce", () => {
+  const { detectEmaReclaim } = require("../lib/pulse-scalping");
+  assert.equal(detectEmaReclaim([100, 100.1, 99.9], 100, "DOWN"), true);
+  assert.equal(detectEmaReclaim([99.9, 100.1, 99.9], 100, "DOWN"), true);
+});
+
+test("does not confirm an EMA reclaim without a cross or valid direction", () => {
+  const { detectEmaReclaim } = require("../lib/pulse-scalping");
+  assert.equal(detectEmaReclaim([100.1, 100.2], 100, "UP"), false);
+  assert.equal(detectEmaReclaim([99.9, 99.8], 100, "DOWN"), false);
+  assert.equal(detectEmaReclaim([99.9, 100.1], 100, "SIDEWAYS"), false);
+});
