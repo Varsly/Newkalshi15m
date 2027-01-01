@@ -131,3 +131,67 @@ test("FVG and supply/demand confluence adds bounded directional weight to Pulse"
   const far = scoreZoneConfluence("UP", 0.6100, fvg, sd);
   assert.equal(far.score, 0);
 });
+
+
+test("detects sell-side liquidity sweep only after price reclaims the prior swing low", () => {
+  const { detectLiquiditySweep } = require("../lib/pulse-scalping");
+  const now = 60000;
+  const points = Array.from({ length: 50 }, (_, i) => ({
+    time: i * 1000, price: 100 + (i % 5) * 0.02
+  }));
+  points.push(
+    { time: 51000, price: 100.05 },
+    { time: 53000, price: 99.90 },
+    { time: 56000, price: 100.12 }
+  );
+  const result = detectLiquiditySweep(points, now);
+  assert.equal(result.side, "UP");
+  assert.equal(result.bullish, true);
+  assert.equal(result.reclaimed, true);
+  assert.match(result.reason, /SELL-SIDE/);
+});
+
+test("detects buy-side liquidity sweep after price falls back below the prior swing high", () => {
+  const { detectLiquiditySweep } = require("../lib/pulse-scalping");
+  const now = 60000;
+  const points = Array.from({ length: 50 }, (_, i) => ({
+    time: i * 1000, price: 100 + (i % 5) * 0.02
+  }));
+  points.push(
+    { time: 51000, price: 100.05 },
+    { time: 53000, price: 100.20 },
+    { time: 56000, price: 100.06 }
+  );
+  const result = detectLiquiditySweep(points, now);
+  assert.equal(result.side, "DOWN");
+  assert.equal(result.bearish, true);
+  assert.equal(result.reclaimed, true);
+  assert.match(result.reason, /BUY-SIDE/);
+});
+
+test("does not label an unreclaimed breakout as a liquidity sweep", () => {
+  const { detectLiquiditySweep } = require("../lib/pulse-scalping");
+  const now = 60000;
+  const points = Array.from({ length: 50 }, (_, i) => ({
+    time: i * 1000, price: 100 + (i % 5) * 0.02
+  }));
+  points.push(
+    { time: 51000, price: 100.05 },
+    { time: 53000, price: 100.20 },
+    { time: 56000, price: 100.25 }
+  );
+  const result = detectLiquiditySweep(points, now);
+  assert.equal(result.side, null);
+  assert.equal(result.reclaimed, false);
+});
+
+test("requires enough prior and recent samples before classifying a sweep", () => {
+  const { detectLiquiditySweep } = require("../lib/pulse-scalping");
+  const result = detectLiquiditySweep([
+    { time: 55000, price: 100 },
+    { time: 56000, price: 99.9 },
+    { time: 59000, price: 100.1 }
+  ], 60000);
+  assert.equal(result.side, null);
+  assert.equal(result.reason, "INSUFFICIENT_WINDOW");
+});
