@@ -3,6 +3,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("../lib/orderbook-sequence");
 
+test("does not advance through deltas while the book is unsynchronized", () => {
+  assert.equal(classifyOrderbookDelta(103, 102, false), "unsynced");
+});
+
 test("accepts the next contiguous orderbook delta", () => {
   assert.equal(classifyOrderbookDelta(101, 100), "next");
 });
