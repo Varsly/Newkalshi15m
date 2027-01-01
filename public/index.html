@@ -2125,8 +2125,8 @@ async function refreshCvdPanel(){
   if(mfiReading)mfiReading.className="subtitle "+(flowAligned?(flowSide==="UP"?"green":"red"):"yellow");
   const yesVwap=yesSide.vwap||{};
   const yesDev=yesVwap.ready&&Number.isFinite(Number(yesVwap.deviationPct))?Number(yesVwap.deviationPct):null;
-  const cvdPressure=one.pressurePct==null?null:Number(one.pressurePct);
-  updatePriceStrength(mfiValue,yesDev,cvdPressure,mfiValue!==null,yesDev!==null,cvdPressure!==null&&trades>0);
+  const strengthCvdPressure=one.pressurePct==null?null:Number(one.pressurePct);
+  updatePriceStrength(mfiValue,yesDev,strengthCvdPressure,mfiValue!==null,yesDev!==null,strengthCvdPressure!==null&&trades>0);
   const available=rows.map(([key])=>{const w=windows[key]||{},d=Number(w.deltaContracts);return Number(w.trades||0)>0&&Number.isFinite(d)&&d!==0?Math.sign(d):0;}).filter(Boolean);
   const unique=[...new Set(available)];
   const alignment=available.length<2?"TIMEFRAME FLOW · collecting prints":unique.length===1?"TIMEFRAMES ALIGNED · "+(unique[0]>0?"UP":"DOWN"):"TIMEFRAMES MIXED · conflicting flow";
