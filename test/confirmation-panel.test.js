@@ -8,4 +8,5 @@ test("stale sources are excluded rather than counted as neutral",()=>{const r=bu
 test("trade family reports internal CVD versus MFI disagreement",()=>{const r=tradeDirection(base.cvd,{sides:{yes:{timeframes:{"1m":{ready:true,value:30}}},no:{timeframes:{"1m":{ready:true,value:70}}}}});assert.equal(r.direction,"WAIT");assert.equal(r.conflict,true);});
 test("order book requires a trusted book and enough elapsed quote history",()=>{assert.equal(bookDirection({orderbook:{status:"stale",entriesBlocked:true,ageMs:10}},base.quoteHistory),"WAIT");assert.equal(bookDirection(base.diagnostics,base.quoteHistory),"UP");});
 test("spot direction does not overrule conflicting trend and momentum",()=>{assert.equal(spotDirection({status:"LIVE",trend:"UP",momentum60sPct:-.02,momentum3mPct:-.03},1000),"WAIT");});
-\ntest("missing momentum is unavailable rather than silently neutral",()=>{assert.equal(spotDirection({status:"LIVE",trend:"UNKNOWN",momentum60sPct:null,momentum3mPct:null},1000),"NEUTRAL");});\n
+
+test("missing momentum is unavailable rather than silently neutral",()=>{assert.equal(spotDirection({status:"LIVE",trend:"UNKNOWN",momentum60sPct:null,momentum3mPct:null},1000),"NEUTRAL");});
