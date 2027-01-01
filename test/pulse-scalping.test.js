@@ -160,7 +160,7 @@ test("detects buy-side liquidity sweep after price falls back below the prior sw
   points.push(
     { time: 51000, price: 100.05 },
     { time: 53000, price: 100.20 },
-    { time: 56000, price: 100.08 }
+    { time: 56000, price: 100.06 }
   );
   const result = detectLiquiditySweep(points, now);
   assert.equal(result.side, "DOWN");
