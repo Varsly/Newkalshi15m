@@ -268,6 +268,8 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
 @media(max-width:420px){.cvd-grid{gap:5px}.cvd-grid>div{padding:8px}.cvd-grid strong{font-size:16px}}
 
 .cvd-histogram{display:grid;gap:8px;margin-top:13px}.cvd-hist-row{display:grid;grid-template-columns:27px minmax(0,1fr) 66px;align-items:center;gap:8px;font-size:10px;color:#91a3bd}.cvd-hist-row>b{text-align:right;color:#dce8f7;font-size:11px;font-variant-numeric:tabular-nums}.cvd-track{height:12px;position:relative;border-radius:4px;background:#172437;overflow:hidden}.cvd-track:after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:#91a3bd70}.cvd-bar{position:absolute;top:2px;height:8px;width:0;transition:width .25s ease}.cvd-bar.positive{left:50%;background:#36e0a1;border-radius:0 3px 3px 0}.cvd-bar.negative{right:50%;background:#ff6c79;border-radius:3px 0 0 3px}@media(max-width:420px){.cvd-hist-row{grid-template-columns:24px minmax(0,1fr) 58px;gap:6px}.cvd-hist-row>b{font-size:10px}}
+
+.price-strength-box{margin-top:12px;padding:13px;background:#07101a;border:1px solid #1e3044;border-radius:11px}.price-strength-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.price-strength-signal{font-size:23px;font-weight:900;letter-spacing:.3px;margin-top:6px;color:#ffc857}.price-strength-badge{font-size:11px;font-weight:900;letter-spacing:.5px;padding:8px 10px;border-radius:8px;border:1px solid #5a4b2c;background:#211b10;color:#ffc857;white-space:nowrap}.price-strength-badge.up{color:#42d7aa;background:#0c2526;border-color:#1c5d50}.price-strength-badge.down{color:#ff718c;background:#281723;border-color:#633348}.price-strength-chart{margin-top:9px}.price-strength-chart svg{display:block;width:100%;height:105px;overflow:visible}.strength-midline{stroke:#71839b;stroke-width:1;stroke-dasharray:4 5;opacity:.55}.strength-path{fill:none;stroke:#ffc857;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.strength-path.up,.strength-dot.up{stroke:#36e0a1;fill:#36e0a1}.strength-path.down,.strength-dot.down{stroke:#ff6c79;fill:#ff6c79}.strength-path.neutral,.strength-dot.neutral{stroke:#ffc857;fill:#ffc857}.price-strength-scale{display:flex;justify-content:space-between;color:#8197b1;font-size:9px;font-weight:700;letter-spacing:.5px}
 </style>
 </head>
 
@@ -349,11 +351,12 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div class="cvd-hist-row"><span>MFI</span><div class="cvd-track"><div class="cvd-bar positive" id="mfiBar1m"></div><div class="cvd-bar negative" id="mfiBar1mNeg"></div></div><b id="mfiVal1m">--</b></div>
     </div>
     <div id="cvdMfiReading" class="subtitle" style="margin-top:9px">CVD + MFI · waiting for aligned spot and contract flow</div>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:10px;background:#08111d;border:1px solid #1e3045;border-radius:9px">
-      <div><div class="label">KALSHI CONTRACT · ACTIVE-MARKET VWAP</div><div id="spotVwapMeta" class="subtitle" style="font-size:9px;margin-top:4px">Waiting for Kalshi YES/NO contract trades</div></div>
-      <div style="text-align:right"><div id="spotVwapDeviation" class="value yellow" style="font-size:20px;margin:0">--</div><div id="spotVwapPrice" class="subtitle" style="font-size:9px;margin-top:3px">VWAP --</div></div>
+    <div class="price-strength-box" id="priceStrengthBox">
+      <div class="price-strength-head"><div><div class="label">XRP PRICE STRENGTH</div><div id="priceStrengthSignal" class="price-strength-signal">COLLECTING DATA</div></div><div id="priceStrengthBadge" class="price-strength-badge neutral">— NEUTRAL</div></div>
+      <div class="price-strength-chart"><svg id="priceStrengthChart" viewBox="0 0 320 100" role="img" aria-label="Recent XRP contract price strength trend"><line x1="2" y1="50" x2="318" y2="50" class="strength-midline"/><path id="priceStrengthPath" d="" class="strength-path neutral"/><circle id="priceStrengthDot" cx="318" cy="50" r="4" class="strength-dot neutral"/></svg></div>
+      <div class="price-strength-scale"><span>DOWN</span><span>NEUTRAL</span><span>UP</span></div>
+      <div id="priceStrengthMeta" class="subtitle" style="font-size:9px;margin-top:8px">Waiting for contract trades and indicator confirmation</div>
     </div>
-    <div id="cvdMfiVwapReading" class="subtitle" style="margin-top:8px">MFI + VWAP · waiting for spot data</div>
     <div id="cvdAlignment" class="subtitle" style="margin-top:5px">TIMEFRAME FLOW · waiting for enough prints</div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;padding:9px 10px;background:#08111d;border:1px solid #1e3045;border-radius:9px">
       <div><div class="label">1-MINUTE CVD DIVERGENCE</div><div id="cvdDivergence" class="subtitle yellow" style="font-weight:800;margin-top:4px">COLLECTING DATA</div><div id="cvdDivergenceMeta" class="subtitle" style="font-size:9px;margin-top:3px">Waiting for enough trades</div></div>
@@ -2048,6 +2051,27 @@ refreshAtlasEntryExit();setInterval(refreshAtlasEntryExit,3000);
 </script>
 
 <script>
+let priceStrengthHistory=[];
+function updatePriceStrength(mfi,vwapDev,cvdPressure,mfiReady,vwapReady,cvdReady){
+ const signal=document.getElementById("priceStrengthSignal"),badge=document.getElementById("priceStrengthBadge"),path=document.getElementById("priceStrengthPath"),dot=document.getElementById("priceStrengthDot"),meta=document.getElementById("priceStrengthMeta");
+ if(!signal||!badge||!path||!dot||!meta)return;
+ const values=[];
+ if(mfiReady&&Number.isFinite(mfi))values.push(Math.max(-1,Math.min(1,(mfi-50)/20)));
+ if(vwapReady&&Number.isFinite(vwapDev))values.push(Math.max(-1,Math.min(1,vwapDev/0.20)));
+ if(cvdReady&&Number.isFinite(cvdPressure))values.push(Math.max(-1,Math.min(1,cvdPressure/20)));
+ if(values.length<2){signal.textContent="COLLECTING DATA";badge.textContent="— NEUTRAL";badge.className="price-strength-badge neutral";meta.textContent="Waiting for at least two live confirmations · "+values.length+"/3 available";return;}
+ const score=values.reduce((sum,value)=>sum+value,0)/values.length;
+ priceStrengthHistory.push(score);if(priceStrengthHistory.length>60)priceStrengthHistory.shift();
+ const direction=score>=0.18?"up":score<=-0.18?"down":"neutral";
+ const strength=Math.abs(score)>=0.65?"STRONG":Math.abs(score)>=0.35?"MODERATE":"WEAK";
+ signal.textContent=strength+" "+(direction==="up"?"BUYING":direction==="down"?"SELLING":"BALANCED");
+ badge.textContent=direction==="up"?"▲ UP":direction==="down"?"▼ DOWN":"— NEUTRAL";
+ badge.className="price-strength-badge "+direction;
+ const points=priceStrengthHistory.map((value,index)=>{const x=4+(index/Math.max(1,priceStrengthHistory.length-1))*312;const y=50-value*43;return (index?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)}).join(" ");
+ path.setAttribute("d",points);path.setAttribute("class","strength-path "+direction);
+ dot.setAttribute("cx",316);dot.setAttribute("cy",50-score*43);dot.setAttribute("class","strength-dot "+direction);
+ meta.textContent="Composite pressure "+(score>0?"+":"")+(score*100).toFixed(0)+" · "+values.length+"/3 live inputs · Kalshi contract";
+}
 let cvdPollBusy=false;
 async function refreshCvdPanel(){
  if(cvdPollBusy)return;cvdPollBusy=true;
@@ -2099,23 +2123,10 @@ async function refreshCvdPanel(){
   set("cvdMfiReading",flowText);
   const mfiReading=document.getElementById("cvdMfiReading");
   if(mfiReading)mfiReading.className="subtitle "+(flowAligned?(flowSide==="UP"?"green":"red"):"yellow");
-  const yesVwap=yesSide.vwap||{},noVwap=noSide.vwap||{};
+  const yesVwap=yesSide.vwap||{};
   const yesDev=yesVwap.ready&&Number.isFinite(Number(yesVwap.deviationPct))?Number(yesVwap.deviationPct):null;
-  const noDev=noVwap.ready&&Number.isFinite(Number(noVwap.deviationPct))?Number(noVwap.deviationPct):null;
-  const fmtDev=v=>v===null?"WARMING":(v>0?"+":"")+v.toFixed(3)+"%";
-  set("spotVwapDeviation","YES "+fmtDev(yesDev)+" · NO "+fmtDev(noDev));
-  set("spotVwapPrice","YES "+(yesVwap.value==null?"--":(Number(yesVwap.value)*100).toFixed(1)+"¢")+" VWAP · NO "+(noVwap.value==null?"--":(Number(noVwap.value)*100).toFixed(1)+"¢")+" VWAP");
-  set("spotVwapMeta","Kalshi prints · YES "+Number(yesVwap.tradeCount||0)+" / NO "+Number(noVwap.tradeCount||0)+" trades · current contract");
-  const vwapEl=document.getElementById("spotVwapDeviation");
-  const yesTone=yesDev===null?"yellow":Math.abs(yesDev)<0.03?"yellow":yesDev>0?"green":"red";
-  if(vwapEl)vwapEl.className="value "+yesTone;
-  const aligned=(mfi,vwap)=>mfi!==null&&vwap!==null&&Math.abs(mfi-50)>=3&&Math.abs(vwap)>=0.03&&Math.sign(mfi-50)===Math.sign(vwap);
-  const yesAligned=aligned(mfiValue,yesDev),noAligned=aligned(mfiNoValue,noDev);
-  const sideState=(name,mfi,vwap)=>mfi===null||vwap===null?name+" WARMING":name+" "+(aligned(mfi,vwap)?"ALIGNED":"MIXED")+" · MFI "+mfi.toFixed(1)+" · VWAP dev "+fmtDev(vwap);
-  const contractText="KALSHI CONTRACT MFI + VWAP · "+sideState("YES",mfiValue,yesDev)+" · "+sideState("NO",mfiNoValue,noDev);
-  set("cvdMfiVwapReading",contractText);
-  const spotReading=document.getElementById("cvdMfiVwapReading");
-  if(spotReading)spotReading.className="subtitle "+(yesAligned&&noAligned?"green":"yellow");
+  const cvdPressure=one.pressurePct==null?null:Number(one.pressurePct);
+  updatePriceStrength(mfiValue,yesDev,cvdPressure,mfiValue!==null,yesDev!==null,cvdPressure!==null&&trades>0);
   const available=rows.map(([key])=>{const w=windows[key]||{},d=Number(w.deltaContracts);return Number(w.trades||0)>0&&Number.isFinite(d)&&d!==0?Math.sign(d):0;}).filter(Boolean);
   const unique=[...new Set(available)];
   const alignment=available.length<2?"TIMEFRAME FLOW · collecting prints":unique.length===1?"TIMEFRAMES ALIGNED · "+(unique[0]>0?"UP":"DOWN"):"TIMEFRAMES MIXED · conflicting flow";
