@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
+const { normalizeOrderbookPriceKey } = require("./lib/orderbook-price-key");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
 const { createOrderbookSyncState } = require("./lib/orderbook-sync");
 const { snapshotRetryDelay } = require("./lib/orderbook-recovery");
@@ -1567,15 +1568,15 @@ function connect() {
               orderBook.no = {};
 
               for (const level of (data.yes_dollars_fp || [])) {
-                const price = String(level[0]);
+                const price = normalizeOrderbookPriceKey(level[0]);
                 const size = Number(level[1]);
-                if (Number.isFinite(size) && size > 0) orderBook.yes[price] = size;
+                if (price !== null && Number.isFinite(size) && size > 0) orderBook.yes[price] = size;
               }
 
               for (const level of (data.no_dollars_fp || [])) {
-                const price = String(level[0]);
+                const price = normalizeOrderbookPriceKey(level[0]);
                 const size = Number(level[1]);
-                if (Number.isFinite(size) && size > 0) orderBook.no[price] = size;
+                if (price !== null && Number.isFinite(size) && size > 0) orderBook.no[price] = size;
               }
 
               // Deltas can arrive while get_snapshot is in flight. Replay the
@@ -1586,9 +1587,9 @@ function connect() {
                 const deltaData = deltaMessage.data || {};
                 if (deltaMessage.ticker !== latest.marketTicker) continue;
                 const side = deltaData.side;
-                const price = String(deltaData.price_dollars);
+                const price = normalizeOrderbookPriceKey(deltaData.price_dollars);
                 const delta = Number(deltaData.delta_fp);
-                if ((side === "yes" || side === "no") && Number.isFinite(delta)) {
+                if ((side === "yes" || side === "no") && price !== null && Number.isFinite(delta)) {
                   const book = orderBook[side];
                   const newSize = (book[price] || 0) + delta;
                   if (newSize <= 0) delete book[price];
@@ -1673,7 +1674,7 @@ function connect() {
             lastOrderbookSeq = incomingSeq;
             if (ticker === latest.marketTicker) {
               const side = data.side;
-              const price = String(data.price_dollars);
+              const price = normalizeOrderbookPriceKey(data.price_dollars);
               const delta = Number(data.delta_fp);
               if ((side === "yes" || side === "no") && Number.isFinite(delta)) {
                 const book = orderBook[side];
