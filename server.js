@@ -7,6 +7,7 @@ const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { normalizeOrderbookPriceKey } = require("./lib/orderbook-price-key");
+const { isMaterialOrderbookSize } = require("./lib/orderbook-size");
 const { summarizeOrderbookLevels, buildOrderbookMutationDiagnostic } = require("./lib/orderbook-diagnostics");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
 const { createOrderbookSyncState } = require("./lib/orderbook-sync");
@@ -1182,10 +1183,10 @@ function clearOrderbook() {
 
 function updateOrderbookQuotes() {
   const yesPrices = Object.keys(orderBook.yes)
-    .filter(price => Number(orderBook.yes[price]) > 0)
+    .filter(price => isMaterialOrderbookSize(orderBook.yes[price]))
     .map(Number).filter(Number.isFinite);
   const noPrices = Object.keys(orderBook.no)
-    .filter(price => Number(orderBook.no[price]) > 0)
+    .filter(price => isMaterialOrderbookSize(orderBook.no[price]))
     .map(Number).filter(Number.isFinite);
   const bestYes = yesPrices.length ? Math.max(...yesPrices) : null;
   const bestNo = noPrices.length ? Math.max(...noPrices) : null;
@@ -1651,13 +1652,13 @@ function connect() {
               for (const level of (data.yes_dollars_fp || [])) {
                 const price = normalizeOrderbookPriceKey(level[0]);
                 const size = Number(level[1]);
-                if (price !== null && Number.isFinite(size) && size > 0) orderBook.yes[price] = size;
+                if (price !== null && isMaterialOrderbookSize(size)) orderBook.yes[price] = size;
               }
 
               for (const level of (data.no_dollars_fp || [])) {
                 const price = normalizeOrderbookPriceKey(level[0]);
                 const size = Number(level[1]);
-                if (price !== null && Number.isFinite(size) && size > 0) orderBook.no[price] = size;
+                if (price !== null && isMaterialOrderbookSize(size)) orderBook.no[price] = size;
               }
 
               // Deltas can arrive while get_snapshot is in flight. Replay the
@@ -1674,7 +1675,7 @@ function connect() {
                   const book = orderBook[side];
                   const previousSize = Number(book[price] || 0);
                   const newSize = previousSize + delta;
-                  if (newSize <= 0) delete book[price];
+                  if (!isMaterialOrderbookSize(newSize)) delete book[price];
                   else book[price] = newSize;
                   lastOrderbookMutation = buildOrderbookMutationDiagnostic({
                     ticker: deltaMessage.ticker, seq: deltaMessage.seq, side, price, delta, previousSize,
