@@ -20,6 +20,7 @@ const { buildEntryExit } = require("./lib/atlas-entry-exit");
 const { evaluateValue } = require("./lib/atlas-value");
 const { buildAtlasHealth } = require("./lib/atlas-health");
 const { resolveMarketStrike } = require("./lib/market-strike");
+const { canManagePaperExit } = require("./lib/paper-exit-market");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament, indicatorCombinationTournament } = require("./lib/model-lab-intelligence");
 const { championChallenger } = require("./lib/champion-challenger");
@@ -698,6 +699,8 @@ function managePaperExits() {
   if (orderbookNeedsSnapshot || latest.errors.includes("Order book crossed or out of sync")) return;
   const now = Date.now();
   for (const trade of paperJournal.trades.filter(t => t.status === "pending")) {
+    // Never manage an older contract with the newly selected market's orderbook.
+    if (!canManagePaperExit(trade.ticker, latest.marketTicker)) continue;
     const bid = Number(trade.side === "yes" ? latest.yesBid : latest.noBid);
     if (!Number.isFinite(bid) || bid <= 0 || bid >= 1) continue;
     const secondsLeft = Number.isFinite(Date.parse(latest.marketCloseTime))
