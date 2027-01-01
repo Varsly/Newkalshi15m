@@ -105,3 +105,29 @@ test("reports supply and demand zones from confirmed pivot-base displacement", (
   assert.equal(result.demand.side, "DEMAND");
   assert.ok(result.demand.upper > result.demand.lower);
 });
+
+
+test("FVG and supply/demand confluence adds bounded directional weight to Pulse", () => {
+  const { scoreZoneConfluence } = require("../lib/pulse-scalping");
+  const fvg = { timeframes: {
+    "15s": { bullish: { lower: 0.599, upper: 0.600, state: "ACTIVE" } },
+    "1m": { bullish: { lower: 0.598, upper: 0.6005, state: "PARTIAL" } },
+    "3m": { bearish: { lower: 0.602, upper: 0.603, state: "ACTIVE" } }
+  } };
+  const sd = { timeframes: {
+    "1m": { demand: { lower: 0.5995, upper: 0.6005, state: "ACTIVE" },
+      supply: { lower: 0.602, upper: 0.603, state: "ACTIVE" } },
+    "3m": { demand: { lower: 0.599, upper: 0.6008, state: "TESTED" },
+      supply: { lower: 0.602, upper: 0.603, state: "BROKEN" } }
+  } };
+  const up = scoreZoneConfluence("UP", 0.6001, fvg, sd);
+  assert.equal(up.score, 20);
+  assert.ok(up.reasons.some(x => x.includes("FVG")));
+  assert.ok(up.reasons.some(x => x.includes("DEMAND")));
+  assert.ok(up.matched.every(x => x.distancePct <= 0.10));
+  const down = scoreZoneConfluence("DOWN", 0.6025, fvg, sd);
+  assert.equal(down.score, 9);
+  assert.ok(down.matched.every(x => x.family === "FVG" || x.family === "SUPPLY"));
+  const far = scoreZoneConfluence("UP", 0.6100, fvg, sd);
+  assert.equal(far.score, 0);
+});
