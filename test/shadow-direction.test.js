@@ -13,6 +13,17 @@ test("direction features are bounded, finite, and independent of strike/book inp
  assert.equal(f.features.length,12);assert.ok(f.features.every(Number.isFinite));
  assert.ok(f.heuristicProbability>50);assert.equal(f.regime,"TREND_UP");
 });
+test("directional trend uses the one-hour context and ignores the two-hour return",()=>{
+ const now=Date.now(),rows=[];
+ for(let i=0;i<=7200;i++){const time=now-7200000+i*1000;const price=0.75*(1+i*0.000001);rows.push({time,price});}
+ const changed=rows.map(p=>({...p}));
+ // Alter only the price more than one hour ago; all <=1h samples stay identical.
+ for(const p of changed)if(p.time<now-3600000)p.price*=1.04;
+ const a=extractDirectionalFeatures(rows,rows[rows.length-1].price,now);
+ const b=extractDirectionalFeatures(changed,changed[changed.length-1].price,now);
+ assert.equal(a.heuristicProbability,b.heuristicProbability);
+ assert.notEqual(a.features[8],b.features[8]);
+});
 test("logistic challenger stays in warming state until 40 valid outcomes",()=>{
  const model=trainLogistic([]);assert.equal(model.status,"WARMING");assert.equal(predictLogistic(model,Array(12).fill(0)),null);
 });
