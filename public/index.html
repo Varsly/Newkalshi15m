@@ -1592,6 +1592,11 @@ async function updateQuickPanel() {
       atlasTournamentEl.textContent += " | 2/3-indicator combinations: " + (bestCombination
         ? bestCombination.components.join(" + ") + " · Brier " + Number(bestCombination.brier).toFixed(4) + " · " + bestCombination.samples + " common settled samples"
         : "collecting " + (combinations.completeCaseSamples || 0) + "/" + (combinations.minimumSample || 30) + " complete samples");
+      const ablation = intelligence.technicalAblation || {};
+      const ablationLeader = (ablation.ablations || []).find(x => x.deltaAccuracyPp !== null);
+      atlasTournamentEl.textContent += " | Technical leave-one-group-out: " + (ablation.baseline && ablation.baseline.directionalAccuracyPct !== null
+        ? "baseline " + ablation.baseline.directionalAccuracyPct + "% acc / " + ablation.baseline.coveragePct + "% coverage · " + ablation.marketPhaseSamples + " market-phase samples across " + ablation.distinctMarkets + " markets"
+        : "collecting settled technical samples") + (ablationLeader ? " · largest removal lift: " + ablationLeader.removedGroup + " " + (ablationLeader.deltaAccuracyPp > 0 ? "+" : "") + ablationLeader.deltaAccuracyPp + "pp" : "") + " · no auto-changes";
       const adaptive = intelligence.adaptiveWeights || {};
       const currentWeights = adaptive.regimes && adaptive.regimes[regime.regime];
       atlasTournamentEl.textContent += " | " + (currentWeights

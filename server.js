@@ -29,6 +29,7 @@ const { canManagePaperExit } = require("./lib/paper-exit-market");
 const { createSettlementCheckScheduler } = require("./lib/settlement-check-scheduler");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament, indicatorCombinationTournament } = require("./lib/model-lab-intelligence");
+const { technicalIndicatorAblation } = require("./lib/technical-indicator-ablation");
 const { championChallenger } = require("./lib/champion-challenger");
 const { regimeAdaptiveWeights } = require("./lib/regime-adaptive-weights");
 const { extractDirectionalFeatures, trainLogistic, predictLogistic, scoreDirectional } = require("./lib/shadow-direction");
@@ -2125,9 +2126,10 @@ app.get("/api/model-lab-intelligence", (req, res) => {
   const regime = classifyRegime(paperHistory, now);
   const tournament = modelTournament(shadowJournal.predictions);
   const combinationTournament = indicatorCombinationTournament(shadowJournal.predictions);
+  const technicalAblation = technicalIndicatorAblation(shadowJournal.predictions);
   const comparison = championChallenger(shadowJournal.predictions);
   const adaptiveWeights = regimeAdaptiveWeights(shadowJournal.predictions);
-  res.json({ regime, tournament, combinationTournament, comparison, adaptiveWeights, currentPrice: latest.cfPrice, strike: latest.strike,
+  res.json({ regime, tournament, combinationTournament, technicalAblation, comparison, adaptiveWeights, currentPrice: latest.cfPrice, strike: latest.strike,
     sampleCount: paperHistory.length, resolvedForecasts: shadowJournal.predictions.filter(p => p.result === "yes" || p.result === "no").length,
     paperOnly: true, autoPromotion: false, autoWeighting: false, updatedAt: new Date().toISOString() });
 });
