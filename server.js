@@ -1466,56 +1466,33 @@ function connect() {
       clearOrderbook();
       broadcast();
 
-      try {
-        const market = await getActiveMarket();
+      // Route initial market discovery through the same in-flight guard and
+      // exponential backoff used by periodic refresh. A direct getActiveMarket()
+      // here bypassed that gate on every WebSocket reconnect.
+      refreshActiveMarket();
 
-        latest.marketTicker = market.ticker;
-        cvdEngine.setMarket(market.ticker);
-        latest.marketStatus = market.status;
+      // Benchmark subscriptions are independent of market REST availability.
+      // A Kalshi HTTP 429 must not prevent the XRP spot feed from reconnecting.
+      ws.send(JSON.stringify({
+        id: subId++,
+        cmd: "subscribe",
+        params: {
+          channels: ["cfbenchmarks_value_5hz"],
+          index_ids: ["XRPUSD_RTI"]
+        }
+      }));
 
-        const strikeResolution = resolveMarketStrike(market);
+      ws.send(JSON.stringify({
+        id: subId++,
+        cmd: "subscribe",
+        params: {
+          channels: ["cfbenchmarks_value"],
+          index_ids: ["XRPUSD_RTI"]
+        }
+      }));
+      console.info("CF SUBSCRIBE REQUESTED: XRPUSD_RTI on 5Hz and 1Hz channels");
 
-
-        latest.strike = strikeResolution.strike;
-
-
-        latest.strikeSource = strikeResolution.source;
-
-
-        latest.strikeReason = strikeResolution.reason;
-        latest.strikeType = market.strike_type ?? null;
-        latest.strikeUpdatedAt = Date.now();
-        latest.marketCloseTime = market.close_time ?? null;
-        broadcast();
-
-        // Subscribe to both XRP benchmark streams:
-        // 5Hz for the freshest live price, 1Hz for Kalshi's rolling averages.
-        ws.send(JSON.stringify({
-          id: subId++,
-          cmd: "subscribe",
-          params: {
-            channels: ["cfbenchmarks_value_5hz"],
-            index_ids: ["XRPUSD_RTI"]
-          }
-        }));
-
-        ws.send(JSON.stringify({
-          id: subId++,
-          cmd: "subscribe",
-          params: {
-            channels: ["cfbenchmarks_value"],
-            index_ids: ["XRPUSD_RTI"]
-          }
-        }));
-        console.info("CF SUBSCRIBE REQUESTED: XRPUSD_RTI on 5Hz and 1Hz channels");
-
-        // Subscribe independently through one helper also used by market refresh.
-        subscribeMissingMarketChannels(latest.marketTicker);
-
-      } catch (error) {
-        console.error("INITIAL MARKET LOAD FAILED:", error.message);
-        setError(error);
-      }
+      // Market channels are added by refreshActiveMarket when a ticker is known.
     });
 
 
