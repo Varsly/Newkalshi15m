@@ -1469,7 +1469,7 @@ function connect() {
       // Route initial market discovery through the same in-flight guard and
       // exponential backoff used by periodic refresh. A direct getActiveMarket()
       // here bypassed that gate on every WebSocket reconnect.
-      await refreshActiveMarket();
+      refreshActiveMarket();
 
       // Benchmark subscriptions are independent of market REST availability.
       // A Kalshi HTTP 429 must not prevent the XRP spot feed from reconnecting.
