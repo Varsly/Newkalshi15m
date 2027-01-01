@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const html = fs.readFileSync(require("node:path").join(__dirname, "../public/terminal.html"), "utf8");
+const dashboardHtml = fs.readFileSync(require("node:path").join(__dirname, "../public/index.html"), "utf8");
 test("Atlas terminal has the key live decision panels", () => {
   for (const id of ["price","action","healthChecks","cvdDelta","divergence","paperTrades","accuracy","executionState","mfi15","mfi1","mfi3","mfi5","mfiComparison"]) {
     assert.match(html, new RegExp('id="' + id + '"'));
@@ -12,11 +13,11 @@ test("Atlas terminal has the key live decision panels", () => {
   assert.match(html, /\/api\/atlas-entry-exit/);
   assert.match(html, /\/api\/cvd/);
   assert.match(html, /id="mfiSource"/);
-  assert.match(html, /LAST 1 HOUR/);
-  assert.match(html, /window=1h/);
-  assert.match(html, /id="mfiBar1m"/);
-  assert.match(html, /id="cvdMfiReading"/);
-  assert.match(html, /\/api\/spot-mfi/);
+  assert.match(dashboardHtml, /LAST 1 HOUR/);
+  assert.match(dashboardHtml, /window=1h/);
+  assert.match(dashboardHtml, /id="mfiBar1m"/);
+  assert.match(dashboardHtml, /id="cvdMfiReading"/);
+  assert.match(dashboardHtml, /\/api\/spot-mfi/);
   assert.match(html, /\/live/);
 });
 test("Atlas terminal inline browser JavaScript parses", () => {
