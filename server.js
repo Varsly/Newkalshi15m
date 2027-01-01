@@ -14,6 +14,7 @@ const { shouldRecoverCfFeed, buildCfRecoveryCommands } = require("./lib/cf-feed-
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
 const { buildPulseEdgeLab, buildSignalQuality, simulateMarkout } = require("./lib/pulse-edge-lab");
+const { buildZoneAbSample, buildZoneAbReport } = require("./lib/pulse-zone-ab");
 const { buildEntryExit } = require("./lib/atlas-entry-exit");
 const { evaluateValue } = require("./lib/atlas-value");
 const { buildAtlasHealth } = require("./lib/atlas-health");
@@ -432,7 +433,8 @@ function pulseScalpStats() {
       trend: snapshot.trend, setup: snapshot.setup, setupSide: snapshot.setupSide,
       direction15s: snapshot.horizons["15s"].direction, direction60s: snapshot.horizons["60s"].direction,
       momentum15sPct: snapshot.momentum15sPct, momentum60sPct: snapshot.momentum60sPct,
-      rsi14: snapshot.rsi14, mfi15s: snapshot.mfi.timeframes["15s"].value, mfi1m: snapshot.mfi.timeframes["1m"].value });
+      rsi14: snapshot.rsi14, mfi15s: snapshot.mfi.timeframes["15s"].value, mfi1m: snapshot.mfi.timeframes["1m"].value,
+      zoneAB: buildZoneAbSample(snapshot) });
     savePulseScalpJournal();
   }
   resolvePulseScalpOutcomes();
@@ -1929,6 +1931,11 @@ app.get("/api/cvd", (req, res) => {
 app.get("/api/pulse-scalp", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(pulseScalpStats());
+});
+
+app.get("/api/pulse-zone-ab", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ ...buildZoneAbReport(pulseScalpJournal.predictions), updatedAt: pulseScalpJournal.updatedAt });
 });
 
 app.get("/api/shadow-models", (req, res) => {
