@@ -1570,6 +1570,7 @@ function connect() {
               orderbookRecoveryStats.snapshotsReceived++;
               orderBook.yes = {};
               orderBook.no = {};
+              lastOrderbookMutation = null;
 
               for (const level of (data.yes_dollars_fp || [])) {
                 const price = normalizeOrderbookPriceKey(level[0]);
@@ -1595,9 +1596,14 @@ function connect() {
                 const delta = Number(deltaData.delta_fp);
                 if ((side === "yes" || side === "no") && price !== null && Number.isFinite(delta)) {
                   const book = orderBook[side];
-                  const newSize = (book[price] || 0) + delta;
+                  const previousSize = Number(book[price] || 0);
+                  const newSize = previousSize + delta;
                   if (newSize <= 0) delete book[price];
                   else book[price] = newSize;
+                  lastOrderbookMutation = buildOrderbookMutationDiagnostic({
+                    ticker: deltaMessage.ticker, seq: deltaMessage.seq, side, price, delta, previousSize,
+                    resultingSize: Math.max(0, newSize), yesBook: orderBook.yes, noBook: orderBook.no
+                  });
                 }
               }
 
