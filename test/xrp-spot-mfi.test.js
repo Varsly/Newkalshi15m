@@ -28,4 +28,27 @@ test("spot trade engine deduplicates and exposes warm-up status", () => {
   assert.equal(snap.source,"Coinbase Exchange XRP-USD spot trades");
   assert.equal(snap.retainedTrades,1);
   assert.equal(snap.timeframes["15s"].value,null);
+  assert.equal(snap.vwap.ready,false);
+  assert.equal(snap.vwap.window,"rolling_60m");
+});
+
+test("rolling 60-minute VWAP is trade-size weighted and reports price deviation", () => {
+  const engine=createXrpSpotMfiEngine(), now=Date.now();
+  engine.recordTrade({trade_id:"v1",time:new Date(now-2000).toISOString(),price:"100",size:"1"});
+  for(let i=0;i<9;i++) engine.recordTrade({trade_id:"v"+(i+2),time:new Date(now-1000+i).toISOString(),price:"110",size:"1"});
+  const snap=engine.snapshot(now);
+  assert.equal(snap.vwap.ready,true);
+  assert.equal(snap.vwap.tradeCount,10);
+  assert.equal(snap.vwap.value,109);
+  assert.ok(Math.abs(snap.vwap.deviationPct-((110-109)/109*100))<0.0001);
+});
+
+test("VWAP ignores trades outside the rolling 60-minute window", () => {
+  const engine=createXrpSpotMfiEngine(), now=Date.now();
+  for(let i=0;i<10;i++) engine.recordTrade({trade_id:"old"+i,time:new Date(now-61*60*1000).toISOString(),price:"50",size:"5"});
+  for(let i=0;i<10;i++) engine.recordTrade({trade_id:"new"+i,time:new Date(now-1000+i).toISOString(),price:"100",size:"1"});
+  const snap=engine.snapshot(now);
+  assert.equal(snap.vwap.tradeCount,10);
+  assert.equal(snap.vwap.value,100);
+  assert.equal(snap.vwap.deviationPct,0);
 });
