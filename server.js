@@ -8,6 +8,7 @@ const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-mode
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
 const { createOrderbookSyncState } = require("./lib/orderbook-sync");
+const { snapshotRetryDelay } = require("./lib/orderbook-recovery");
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
 const { createXrpSpotMfiEngine } = require("./lib/xrp-spot-mfi");
 const { shouldRecoverCfFeed, buildCfRecoveryCommands } = require("./lib/cf-feed-recovery");
@@ -74,6 +75,7 @@ let lastOrderbookSeq = null;
 const orderbookSync = createOrderbookSyncState();
 let orderbookNeedsSnapshot = true;
 let lastSnapshotRequestAt = 0;
+let snapshotRetryTimer = null;
 let lastCrossLogAt = 0;
 const SNAPSHOT_MIN_INTERVAL_MS = 15000;
 const CROSS_LOG_INTERVAL_MS = 15000;
@@ -1031,6 +1033,20 @@ async function getActiveMarket() {
 
 // REQUEST ORDERBOOK SNAPSHOT
 
+function scheduleOrderbookSnapshotRetry(delayMs) {
+  if (snapshotRetryTimer) return;
+  snapshotRetryTimer = setTimeout(() => {
+    snapshotRetryTimer = null;
+    if (orderbookNeedsSnapshot) requestOrderbookSnapshot();
+  }, Math.max(1, delayMs));
+  if (snapshotRetryTimer && typeof snapshotRetryTimer.unref === "function") snapshotRetryTimer.unref();
+}
+
+function cancelOrderbookSnapshotRetry() {
+  if (snapshotRetryTimer) clearTimeout(snapshotRetryTimer);
+  snapshotRetryTimer = null;
+}
+
 function requestOrderbookSnapshot() {
   if (
     !ws ||
@@ -1041,9 +1057,15 @@ function requestOrderbookSnapshot() {
     return;
   }
 
-  // Avoid flooding Kalshi with snapshot requests during a bad feed.
+  // Avoid flooding Kalshi, but do not lose a retry merely because a prior
+  // request is still inside the cooldown window.
   const now = Date.now();
-  if (now - lastSnapshotRequestAt < SNAPSHOT_MIN_INTERVAL_MS) return;
+  const retryDelay = snapshotRetryDelay(now, lastSnapshotRequestAt, SNAPSHOT_MIN_INTERVAL_MS);
+  if (retryDelay > 0) {
+    scheduleOrderbookSnapshotRetry(retryDelay);
+    return;
+  }
+  cancelOrderbookSnapshotRetry();
   lastSnapshotRequestAt = now;
   orderbookRecoveryStats.snapshotRequests++;
   orderbookRecoveryStats.lastSnapshotAt = new Date(now).toISOString();
@@ -1148,6 +1170,7 @@ function updateOrderbookQuotes() {
       }
     }
   } else if (assessment.status === "clean") {
+    cancelOrderbookSnapshotRetry();
     if (activeCrossRecorded && crossedBookSince !== null) {
       const recoveredMs = now - crossedBookSince;
       orderbookRecoveryStats.recoveredEvents++;
@@ -1667,6 +1690,7 @@ function connect() {
     // CONNECTION CLOSED
 
     ws.on("close", () => {
+      cancelOrderbookSnapshotRetry();
       latest.connected = false;
 
       tickerSid = null;
