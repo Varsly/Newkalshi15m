@@ -1109,7 +1109,7 @@ async function getActiveMarket() {
 }
 
 
-// // REQUEST ORDERBOOK SNAPSHOT
+// REQUEST ORDERBOOK SNAPSHOT
 
 function scheduleOrderbookSnapshotRetry(delayMs) {
   if (snapshotRetryTimer) return;
