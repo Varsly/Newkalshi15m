@@ -360,7 +360,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div id="cvdDivergenceMark" class="value yellow" style="font-size:13px;margin:0;text-align:right">--</div>
     </div>
     <div class="subtitle" style="font-size:9px;margin-top:5px">Divergence compares Kalshi YES contract price movement with contract taker flow; confirmation only, not XRP spot-wide flow.</div>
-    <div class="subtitle" style="font-size:9px;margin-top:5px">MFI is 1-minute Coinbase XRP-USD spot money flow (50 neutral). VWAP deviation is latest Coinbase spot price versus rolling 60-minute volume-weighted price. CVD remains Kalshi contract flow; the feeds are not combined into one volume figure.</div>
+    <div class="subtitle" style="font-size:9px;margin-top:5px">MFI and VWAP are calculated separately from Kalshi XRP contract trades for YES and NO. NO price is the complement of the YES trade price; CVD remains a separate taker-flow measure.</div>
   </div>
   <div class="quick-tile" id="pulseScopePanel" style="margin-top:14px;padding:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -2060,9 +2060,10 @@ async function refreshCvdPanel(){
     const mfiResponse=await fetch("/api/spot-mfi?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(5000)});
     if(mfiResponse.ok)mfiSnapshot=await mfiResponse.json();
   }catch(_){}
-  const mfiOne=mfiSnapshot.timeframes?.["1m"]||{};
+  const yesSide=mfiSnapshot.sides?.yes||{},noSide=mfiSnapshot.sides?.no||{};
+  const mfiOne=yesSide.timeframes?.["1m"]||{},mfiNo=noSide.timeframes?.["1m"]||{};
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
-  const rows=[["15s", "15"],["1m","1m"],["5m","5m"]];
+  const rows=[["15s","15"],["1m","1m"],["5m","5m"]];
   const vals=rows.map(([key])=>{const w=windows[key]||{};const n=Number(w.deltaContracts);return Number.isFinite(n)&&Number(w.trades||0)>0?n:0;});
   const max=Math.max(1,...vals.map(Math.abs));
   rows.forEach(([key,suffix],i)=>{
@@ -2077,42 +2078,46 @@ async function refreshCvdPanel(){
   const hasOne=trades>0&&Number.isFinite(delta);
   const side=!hasOne?"WAIT":delta>0?"UP":delta<0?"DOWN":"FLAT";
   const signed=x=>(x>0?"+":"")+x.toFixed(1);
-  set("cvdCompactSide",side);
-  set("cvdNetValue",hasOne?signed(delta):"--");
+  set("cvdCompactSide",side);set("cvdNetValue",hasOne?signed(delta):"--");
   const sideEl=document.getElementById("cvdCompactSide"),netEl=document.getElementById("cvdNetValue");
   const tone=side==="UP"?"green":side==="DOWN"?"red":"yellow";
-  if(sideEl)sideEl.className="value "+tone;
-  if(netEl)netEl.className="value "+tone;
+  if(sideEl)sideEl.className="value "+tone;if(netEl)netEl.className="value "+tone;
   set("cvdCompactMeta",trades+" prints · 1m pressure "+(one.pressurePct==null?"--":(Number(one.pressurePct)>0?"+":"")+Number(one.pressurePct).toFixed(1)+"%"));
   const mfiValue=mfiOne.ready&&Number.isFinite(Number(mfiOne.value))?Number(mfiOne.value):null;
+  const mfiNoValue=mfiNo.ready&&Number.isFinite(Number(mfiNo.value))?Number(mfiNo.value):null;
   const mfiPressure=mfiValue===null?null:mfiValue-50;
   const mfiWidth=mfiPressure===null?0:Math.min(50,Math.abs(mfiPressure));
   const mfiPositive=document.getElementById("mfiBar1m"),mfiNegative=document.getElementById("mfiBar1mNeg");
   if(mfiPositive)mfiPositive.style.width=mfiPressure>0?mfiWidth+"%":"0%";
   if(mfiNegative)mfiNegative.style.width=mfiPressure<0?mfiWidth+"%":"0%";
-  set("mfiVal1m",mfiValue===null?"WARMING":mfiValue.toFixed(1));
+  const mfiFmt=v=>v===null?"WARMING":v.toFixed(1);
+  set("mfiVal1m","YES "+mfiFmt(mfiValue)+" · NO "+mfiFmt(mfiNoValue));
   const cvdPressure=one.pressurePct==null?null:Number(one.pressurePct);
   const flowAligned=cvdPressure!==null&&mfiPressure!==null&&Math.abs(cvdPressure)>=5&&Math.abs(mfiPressure)>=3&&Math.sign(cvdPressure)===Math.sign(mfiPressure);
   const flowSide=flowAligned?(cvdPressure>0?"UP":"DOWN"):null;
-  const flowText=mfiValue===null||cvdPressure===null?"CVD + MFI · waiting for both feeds":flowAligned?"CVD + MFI ALIGNED · "+flowSide+" · contract pressure "+(cvdPressure>0?"+":"")+cvdPressure.toFixed(1)+"% · spot MFI "+mfiValue.toFixed(1):"CVD + MFI MIXED · contract pressure "+(cvdPressure>0?"+":"")+cvdPressure.toFixed(1)+"% · spot MFI "+mfiValue.toFixed(1);
+  const flowText=mfiValue===null||cvdPressure===null?"CVD + YES MFI · waiting for both feeds":flowAligned?"CVD + YES MFI ALIGNED · "+flowSide+" · contract pressure "+(cvdPressure>0?"+":"")+cvdPressure.toFixed(1)+"% · YES MFI "+mfiValue.toFixed(1):"CVD + YES MFI MIXED · contract pressure "+(cvdPressure>0?"+":"")+cvdPressure.toFixed(1)+"% · YES MFI "+mfiValue.toFixed(1);
   set("cvdMfiReading",flowText);
   const mfiReading=document.getElementById("cvdMfiReading");
   if(mfiReading)mfiReading.className="subtitle "+(flowAligned?(flowSide==="UP"?"green":"red"):"yellow");
-  const vwap=mfiSnapshot.vwap||{};
-  const vwapDeviation=vwap.ready&&Number.isFinite(Number(vwap.deviationPct))?Number(vwap.deviationPct):null;
-  const vwapValue=vwap.ready&&Number.isFinite(Number(vwap.value))?Number(vwap.value):null;
-  const vwapTone=vwapDeviation===null?"yellow":Math.abs(vwapDeviation)<0.03?"yellow":vwapDeviation>0?"green":"red";
-  set("spotVwapDeviation",vwapDeviation===null?"WARMING":(vwapDeviation>0?"+":"")+vwapDeviation.toFixed(3)+"%");
-  set("spotVwapPrice",vwapValue===null?"VWAP --":"VWAP $"+vwapValue.toFixed(5));
-  set("spotVwapMeta",vwap.ready?vwap.tradeCount+" Coinbase trades · "+Number(vwap.volumeXrp||0).toFixed(1)+" XRP · rolling 60m":"Coinbase 60m VWAP warming · "+Number(vwap.tradeCount||0)+" trades");
+  const yesVwap=yesSide.vwap||{},noVwap=noSide.vwap||{};
+  const yesDev=yesVwap.ready&&Number.isFinite(Number(yesVwap.deviationPct))?Number(yesVwap.deviationPct):null;
+  const noDev=noVwap.ready&&Number.isFinite(Number(noVwap.deviationPct))?Number(noVwap.deviationPct):null;
+  const yesPrice=yesSide.lastPrice,noPrice=noSide.lastPrice;
+  const fmtDev=v=>v===null?"WARMING":(v>0?"+":"")+v.toFixed(3)+"%";
+  const fmtPrice=v=>v==null?"--":Number(v).toFixed(3)+"¢";
+  set("spotVwapDeviation","YES "+fmtDev(yesDev)+" · NO "+fmtDev(noDev));
+  set("spotVwapPrice","YES "+(yesVwap.value==null?"--":Number(yesVwap.value).toFixed(3)+"¢")+" VWAP · NO "+(noVwap.value==null?"--":Number(noVwap.value).toFixed(3)+"¢")+" VWAP");
+  set("spotVwapMeta","Kalshi prints · YES "+Number(yesVwap.tradeCount||0)+" / NO "+Number(noVwap.tradeCount||0)+" trades · rolling 60m");
   const vwapEl=document.getElementById("spotVwapDeviation");
-  if(vwapEl)vwapEl.className="value "+vwapTone;
-  const spotAligned=mfiPressure!==null&&vwapDeviation!==null&&Math.abs(mfiPressure)>=3&&Math.abs(vwapDeviation)>=0.03&&Math.sign(mfiPressure)===Math.sign(vwapDeviation);
-  const spotSide=spotAligned?(mfiPressure>0?"UP":"DOWN"):null;
-  const spotText=mfiValue===null||vwapDeviation===null?"MFI + VWAP · waiting for warmed spot indicators":spotAligned?"SPOT MFI + VWAP ALIGNED · "+spotSide+" · MFI "+mfiValue.toFixed(1)+" · VWAP deviation "+(vwapDeviation>0?"+":"")+vwapDeviation.toFixed(3)+"%": "SPOT MFI + VWAP MIXED · MFI "+mfiValue.toFixed(1)+" · VWAP deviation "+(vwapDeviation>0?"+":"")+vwapDeviation.toFixed(3)+"%";
-  set("cvdMfiVwapReading",spotText);
+  const yesTone=yesDev===null?"yellow":Math.abs(yesDev)<0.03?"yellow":yesDev>0?"green":"red";
+  if(vwapEl)vwapEl.className="value "+yesTone;
+  const aligned=(mfi,vwap)=>mfi!==null&&vwap!==null&&Math.abs(mfi-50)>=3&&Math.abs(vwap)>=0.03&&Math.sign(mfi-50)===Math.sign(vwap);
+  const yesAligned=aligned(mfiValue,yesDev),noAligned=aligned(mfiNoValue,noDev);
+  const sideState=(name,mfi,vwap)=>mfi===null||vwap===null?name+" WARMING":name+" "+(aligned(mfi,vwap)?"ALIGNED":"MIXED")+" · MFI "+mfi.toFixed(1)+" · VWAP dev "+fmtDev(vwap);
+  const contractText="KALSHI CONTRACT MFI + VWAP · "+sideState("YES",mfiValue,yesDev)+" · "+sideState("NO",mfiNoValue,noDev);
+  set("cvdMfiVwapReading",contractText);
   const spotReading=document.getElementById("cvdMfiVwapReading");
-  if(spotReading)spotReading.className="subtitle "+(spotAligned?(spotSide==="UP"?"green":"red"):"yellow");
+  if(spotReading)spotReading.className="subtitle "+(yesAligned&&noAligned?"green":"yellow");
   const available=rows.map(([key])=>{const w=windows[key]||{},d=Number(w.deltaContracts);return Number(w.trades||0)>0&&Number.isFinite(d)&&d!==0?Math.sign(d):0;}).filter(Boolean);
   const unique=[...new Set(available)];
   const alignment=available.length<2?"TIMEFRAME FLOW · collecting prints":unique.length===1?"TIMEFRAMES ALIGNED · "+(unique[0]>0?"UP":"DOWN"):"TIMEFRAMES MIXED · conflicting flow";
