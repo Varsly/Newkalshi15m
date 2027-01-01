@@ -26,6 +26,7 @@ const { buildAtlasHealth } = require("./lib/atlas-health");
 const { resolveMarketStrike } = require("./lib/market-strike");
 const { getMissingMarketChannels } = require("./lib/market-subscription");
 const { canManagePaperExit } = require("./lib/paper-exit-market");
+const { createSettlementCheckScheduler } = require("./lib/settlement-check-scheduler");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament, indicatorCombinationTournament } = require("./lib/model-lab-intelligence");
 const { championChallenger } = require("./lib/champion-challenger");
@@ -856,65 +857,79 @@ function evaluatePaperEntry() {
     "No entry this tick · "+(bookTrusted ? "momentum/strike-gap/quote-spread/entry-cost filters not met" : "orderbook integrity gate closed");
   if (!entered) reason(bookTrusted ? "no-edge" : "untrusted-book", "profiles evaluated="+evaluated+"; 1m momentum="+(oneMin===null?"warming":oneMin.toFixed(5)+"%")+"; 3m="+(threeMin===null?"warming":threeMin.toFixed(5)+"%")+"; secondsToClose="+Math.round(remaining)+"; bookTrusted="+bookTrusted+"; quotes="+JSON.stringify({yesBid:latest.yesBid,yesAsk:latest.yesAsk,noBid:latest.noBid,noAsk:latest.noAsk}));
 }
+const settlementCheckScheduler = createSettlementCheckScheduler({
+  intervalMs: 60000,
+  rateLimitMs: 120000
+});
+
 async function settlePaperTrades() {
-  const pending = paperJournal.trades.filter(t => t.status === "pending");
-  for (const trade of pending) {
+  // One official market lookup settles every local record for that ticker.
+  // The old loops queried once per paper profile, then again for each research
+  // journal, multiplying REST traffic during a rate-limit event.
+  const tickers = new Set([
+    ...paperJournal.trades.filter(t => t.status === "pending").map(t => t.ticker),
+    ...shadowJournal.predictions.filter(p => !p.result).map(p => p.ticker),
+    ...predictionJournal.predictions.filter(p => !p.result).map(p => p.ticker)
+  ].filter(ticker => typeof ticker === "string" && ticker.length));
+
+  for (const ticker of tickers) {
+    if (!settlementCheckScheduler.begin(ticker)) continue;
+    let rateLimited = false;
     try {
-      const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(trade.ticker));
-      if (!response.ok) continue;
+      const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(ticker));
+      if (!response.ok) {
+        rateLimited = response.status === 429;
+        if (rateLimited) console.warn("SETTLEMENT LOOKUP RATE LIMITED:", ticker, "cooldownMs=120000");
+        continue;
+      }
+
       const body = await response.json();
       const market = body.market || body;
       const result = String(market.result || "").toLowerCase();
-      if (!["finalized", "settled"].includes(String(market.status || "").toLowerCase()) ||
+      if (![ "finalized", "settled" ].includes(String(market.status || "").toLowerCase()) ||
           (result !== "yes" && result !== "no")) continue;
-      const won = trade.side === result;
-      trade.result = result;
-      trade.status = "settled";
-      trade.settledAt = new Date().toISOString();
-      trade.grossPnl = Number((won ? 1 - trade.entryPrice : -trade.entryPrice).toFixed(4));
-      trade.pnl = Number((trade.grossPnl - Number(trade.fee || 0)).toFixed(4));
-      trade.lifecycle = [...(trade.lifecycle || []), { stage:"settlement", at:trade.settledAt,
-        detail:"Official Kalshi result="+result+" · net simulated P/L after fee" }];
-      console.log("PAPER SETTLED:", trade.ticker, trade.strategyId, trade.side, result, trade.pnl);
-      savePaperJournal();
-    } catch (error) { console.error("Paper settlement check failed:", error.message); }
-  }
-  // Resolve research-only shadow model forecasts against official Kalshi settlement.
-  const shadowUnresolved = [...new Set(shadowJournal.predictions.filter(p => !p.result).map(p => p.ticker))];
-  for (const ticker of shadowUnresolved) {
-    try {
-      const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(ticker));
-      if (!response.ok) continue;
-      const body = await response.json(), market = body.market || body;
-      const result = String(market.result || "").toLowerCase();
-      if (["finalized", "settled"].includes(String(market.status || "").toLowerCase()) && (result === "yes" || result === "no")) {
-        for (const prediction of shadowJournal.predictions) {
-          if (prediction.ticker === ticker && !prediction.result) { prediction.result = result; prediction.resolvedAt = new Date().toISOString(); }
-        }
-        saveShadowJournal();
+
+      let paperChanged = false;
+      for (const trade of paperJournal.trades) {
+        if (trade.ticker !== ticker || trade.status !== "pending") continue;
+        const won = trade.side === result;
+        trade.result = result;
+        trade.status = "settled";
+        trade.settledAt = new Date().toISOString();
+        trade.grossPnl = Number((won ? 1 - trade.entryPrice : -trade.entryPrice).toFixed(4));
+        trade.pnl = Number((trade.grossPnl - Number(trade.fee || 0)).toFixed(4));
+        trade.lifecycle = [...(trade.lifecycle || []), { stage:"settlement", at:trade.settledAt,
+          detail:"Official Kalshi result=" + result + " · net simulated P/L after fee" }];
+        console.log("PAPER SETTLED:", ticker, trade.strategyId, trade.side, result, trade.pnl);
+        paperChanged = true;
       }
-    } catch (error) { console.error("Shadow model settlement check failed:", ticker, error.message); }
-  }
-  // Resolve forecasts even if the paper trader did not enter that contract.
-  const unresolved = [...new Set(predictionJournal.predictions.filter(p => !p.result).map(p => p.ticker))];
-  for (const ticker of unresolved) {
-    try {
-      const response = await fetch(REST_BASE + "/markets/" + encodeURIComponent(ticker));
-      if (!response.ok) continue;
-      const body = await response.json(), market = body.market || body;
-      const result = String(market.result || "").toLowerCase();
-      if (["finalized", "settled"].includes(String(market.status || "").toLowerCase()) &&
-          (result === "yes" || result === "no")) {
-        for (const prediction of predictionJournal.predictions) {
-          if (prediction.ticker === ticker && !prediction.result) {
-            prediction.result = result;
-            prediction.resultSource = "kalshi_official_finalized";
-            prediction.resolvedAt = new Date().toISOString();
-          }
+      if (paperChanged) savePaperJournal();
+
+      let shadowChanged = false;
+      for (const prediction of shadowJournal.predictions) {
+        if (prediction.ticker === ticker && !prediction.result) {
+          prediction.result = result;
+          prediction.resolvedAt = new Date().toISOString();
+          shadowChanged = true;
         }
-        savePredictionJournal();
       }
-    } catch (error) { console.error("Prediction settlement check failed:", ticker, error.message); }
+      if (shadowChanged) saveShadowJournal();
+
+      let predictionChanged = false;
+      for (const prediction of predictionJournal.predictions) {
+        if (prediction.ticker === ticker && !prediction.result) {
+          prediction.result = result;
+          prediction.resultSource = "kalshi_official_finalized";
+          prediction.resolvedAt = new Date().toISOString();
+          predictionChanged = true;
+        }
+      }
+      if (predictionChanged) savePredictionJournal();
+    } catch (error) {
+      console.error("Market settlement lookup failed:", ticker, error.message);
+    } finally {
+      settlementCheckScheduler.finish(ticker, { rateLimited });
+    }
   }
 }
 
