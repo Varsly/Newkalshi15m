@@ -1676,7 +1676,7 @@ function connect() {
               const side = data.side;
               const price = normalizeOrderbookPriceKey(data.price_dollars);
               const delta = Number(data.delta_fp);
-              if ((side === "yes" || side === "no") && Number.isFinite(delta)) {
+              if ((side === "yes" || side === "no") && price !== null && Number.isFinite(delta)) {
                 const book = orderBook[side];
                 const newSize = (book[price] || 0) + delta;
                 if (newSize <= 0) delete book[price];
