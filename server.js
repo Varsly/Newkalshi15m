@@ -7,6 +7,7 @@ const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { normalizeOrderbookPriceKey } = require("./lib/orderbook-price-key");
+const { summarizeOrderbookLevels, buildOrderbookMutationDiagnostic } = require("./lib/orderbook-diagnostics");
 const { classifyOrderbookDelta, shouldAcceptOrderbookSnapshot } = require("./lib/orderbook-sequence");
 const { createOrderbookSyncState } = require("./lib/orderbook-sync");
 const { snapshotRetryDelay } = require("./lib/orderbook-recovery");
@@ -76,6 +77,7 @@ let cf5hzSid = null;
 let cf1hzSid = null;
 let lastCfRecoveryAt = 0;
 let lastOrderbookSeq = null;
+let lastOrderbookMutation = null;
 let pendingOrderbookDeltas = [];
 const orderbookSync = createOrderbookSyncState();
 let orderbookNeedsSnapshot = true;
@@ -1142,7 +1144,8 @@ function updateOrderbookQuotes() {
       activeCrossRecorded = true;
       orderbookRecoveryStats.crossEvents++;
       orderbookRecoveryStats.lastCrossAt = new Date(now).toISOString();
-      recordOrderbookEvent("cross_detected", { severity: assessment.status, yesBid: bestYes, noBid: bestNo, combinedBid: assessment.combinedBid, excess: assessment.excess });
+      recordOrderbookEvent("cross_detected", { severity: assessment.status, yesBid: bestYes, noBid: bestNo, combinedBid: assessment.combinedBid, excess: assessment.excess, lastMutation: lastOrderbookMutation, yesLevels: summarizeOrderbookLevels(orderBook.yes, 5), noLevels: summarizeOrderbookLevels(orderBook.no, 5), lastSeq: lastOrderbookSeq });
+      console.warn("ORDERBOOK CROSS CAUSE:", JSON.stringify({ ticker: latest.marketTicker, seq: lastOrderbookSeq, mutation: lastOrderbookMutation, yesLevels: summarizeOrderbookLevels(orderBook.yes, 5), noLevels: summarizeOrderbookLevels(orderBook.no, 5), combinedBid: assessment.combinedBid }));
     }
     const warning = "Order book crossed or out of sync";
     if (!latest.errors.includes(warning)) latest.errors = [warning, ...latest.errors].slice(0, 4);
@@ -1187,6 +1190,7 @@ function updateOrderbookQuotes() {
       activeCrossRecorded = false;
     }
     crossedBookSince = null;
+    lastOrderbookMutation = null;
     if (crossRecoveryTimer) { clearTimeout(crossRecoveryTimer); crossRecoveryTimer = null; }
     orderbookHealth.status = "trusted";
     orderbookHealth.crossDurationMs = 0;
@@ -1566,6 +1570,7 @@ function connect() {
               orderbookRecoveryStats.snapshotsReceived++;
               orderBook.yes = {};
               orderBook.no = {};
+              lastOrderbookMutation = null;
 
               for (const level of (data.yes_dollars_fp || [])) {
                 const price = normalizeOrderbookPriceKey(level[0]);
@@ -1591,9 +1596,14 @@ function connect() {
                 const delta = Number(deltaData.delta_fp);
                 if ((side === "yes" || side === "no") && price !== null && Number.isFinite(delta)) {
                   const book = orderBook[side];
-                  const newSize = (book[price] || 0) + delta;
+                  const previousSize = Number(book[price] || 0);
+                  const newSize = previousSize + delta;
                   if (newSize <= 0) delete book[price];
                   else book[price] = newSize;
+                  lastOrderbookMutation = buildOrderbookMutationDiagnostic({
+                    ticker: deltaMessage.ticker, seq: deltaMessage.seq, side, price, delta, previousSize,
+                    resultingSize: Math.max(0, newSize), yesBook: orderBook.yes, noBook: orderBook.no
+                  });
                 }
               }
 
@@ -1614,8 +1624,9 @@ function connect() {
                 });
               }
 
-              console.log("ORDERBOOK SNAPSHOT RECEIVED:", ticker, "SEQ:", message.seq,
-                "bufferedReplayed:", replay.applied.length, "recovered:", replay.complete);
+              const snapshotDiagnostics = { ticker, snapshotSeq: message.seq, lastSeq: lastOrderbookSeq, replayed: replay.applied.length, recovered: replay.complete, yesLevels: summarizeOrderbookLevels(orderBook.yes, 5), noLevels: summarizeOrderbookLevels(orderBook.no, 5) };
+              console.log("ORDERBOOK SNAPSHOT RECEIVED:", JSON.stringify(snapshotDiagnostics));
+              recordOrderbookEvent("snapshot_applied", snapshotDiagnostics);
 
               updateOrderbookQuotes();
               if (!replay.complete) {
@@ -1678,9 +1689,14 @@ function connect() {
               const delta = Number(data.delta_fp);
               if ((side === "yes" || side === "no") && price !== null && Number.isFinite(delta)) {
                 const book = orderBook[side];
-                const newSize = (book[price] || 0) + delta;
+                const previousSize = Number(book[price] || 0);
+                const newSize = previousSize + delta;
                 if (newSize <= 0) delete book[price];
                 else book[price] = newSize;
+                lastOrderbookMutation = buildOrderbookMutationDiagnostic({
+                  ticker, seq: incomingSeq, side, price, delta, previousSize,
+                  resultingSize: Math.max(0, newSize), yesBook: orderBook.yes, noBook: orderBook.no
+                });
                 updateOrderbookQuotes();
               }
             }
