@@ -346,7 +346,7 @@ header>.status{flex:0 1 330px;min-width:170px;max-width:330px;min-height:38px;di
       <div class="cvd-hist-row"><span>15s</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar15"></div><div class="cvd-bar negative" id="cvdBar15Neg"></div></div><b id="cvdVal15">--</b></div>
       <div class="cvd-hist-row"><span>1m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar1m"></div><div class="cvd-bar negative" id="cvdBar1mNeg"></div></div><b id="cvdVal1m">--</b></div>
       <div class="cvd-hist-row"><span>5m</span><div class="cvd-track"><div class="cvd-bar positive" id="cvdBar5m"></div><div class="cvd-bar negative" id="cvdBar5mNeg"></div></div><b id="cvdVal5m">--</b></div>
-      <div class="cvd-hist-row"><span>MFI</span><div class="cvd-track"><div class="cvd-bar positive" id="mfiBar1m"></div><div class="cvd-bar negative" id="mfiBar1mNeg"></div></div><b id="mfiVal1m">--</b></div>
+      <div class="cvd-hist-row"><span>MFI 1m</span><div class="cvd-track"><div class="cvd-bar positive" id="mfiBar1m"></div><div class="cvd-bar negative" id="mfiBar1mNeg"></div></div><b id="mfiVal1m">--</b></div>
     </div>
     <div id="cvdMfiReading" class="subtitle" style="margin-top:9px">CVD + MFI · waiting for aligned spot and contract flow</div>
     <div id="cvdAlignment" class="subtitle" style="margin-top:5px">TIMEFRAME FLOW · waiting for enough prints</div>
@@ -2049,9 +2049,12 @@ async function refreshCvdPanel(){
   const r=await fetch("/api/cvd?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(5000)});
   if(!r.ok)throw new Error("HTTP "+r.status);
   const p=await r.json(), windows=p.windows||{};
-  const mfiResponse=await fetch("/api/spot-mfi?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(5000)});
-  if(!mfiResponse.ok)throw new Error("MFI HTTP "+mfiResponse.status);
-  const mfiSnapshot=await mfiResponse.json(),mfiOne=mfiSnapshot.timeframes?.["1m"]||{};
+  let mfiSnapshot={};
+  try{
+    const mfiResponse=await fetch("/api/spot-mfi?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(5000)});
+    if(mfiResponse.ok)mfiSnapshot=await mfiResponse.json();
+  }catch(_){}
+  const mfiOne=mfiSnapshot.timeframes?.["1m"]||{};
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
   const rows=[["15s", "15"],["1m","1m"],["5m","5m"]];
   const vals=rows.map(([key])=>{const w=windows[key]||{};const n=Number(w.deltaContracts);return Number.isFinite(n)&&Number(w.trades||0)>0?n:0;});
