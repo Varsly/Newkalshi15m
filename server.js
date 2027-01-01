@@ -14,7 +14,7 @@ const { snapshotRetryDelay } = require("./lib/orderbook-recovery");
 const { bufferOrderbookDelta, replayBufferedOrderbookDeltas } = require("./lib/orderbook-recovery-buffer");
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
 const { createXrpSpotMfiEngine } = require("./lib/xrp-spot-mfi");
-const { shouldRecoverCfFeed, buildCfRecoveryCommands } = require("./lib/cf-feed-recovery");
+const { shouldRecoverCfFeed, buildCfRecoveryCommands, buildCfSubscribeCommands } = require("./lib/cf-feed-recovery");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
 const { buildPulseEdgeLab, buildSignalQuality, simulateMarkout } = require("./lib/pulse-edge-lab");
@@ -76,6 +76,7 @@ const spotMfiEngine = createXrpSpotMfiEngine();
 let cf5hzSid = null;
 let cf1hzSid = null;
 let lastCfRecoveryAt = 0;
+let cfSocketOpenedAt = 0;
 let lastOrderbookSeq = null;
 let lastOrderbookMutation = null;
 let pendingOrderbookDeltas = [];
@@ -1369,6 +1370,8 @@ function connect() {
     );
 
     ws.on("open", async () => {
+      cfSocketOpenedAt = Date.now();
+      console.info("KALSHI WS OPEN: benchmark subscription watchdog armed", JSON.stringify({ initialGraceMs: 20000 }));
       latest.connected = true;
       latest.errors = [];
 
@@ -1426,6 +1429,7 @@ function connect() {
             index_ids: ["XRPUSD_RTI"]
           }
         }));
+        console.info("CF SUBSCRIBE REQUESTED: XRPUSD_RTI on 5Hz and 1Hz channels");
 
         // SUBSCRIBE TO TICKER AND ORDERBOOK
 
@@ -1494,6 +1498,7 @@ function connect() {
         // WEBSOCKET ERRORS
 
         if (message.type === "error") {
+          console.warn("KALSHI WS MESSAGE ERROR:", JSON.stringify(data));
           setError(
             "Kalshi WebSocket error: " +
             JSON.stringify(data)
@@ -1750,7 +1755,9 @@ function connect() {
 
     // CONNECTION CLOSED
 
-    ws.on("close", () => {
+    ws.on("close", (code, reason) => {
+      console.warn("KALSHI WS CLOSED:", JSON.stringify({ code, reason: reason ? reason.toString() : "" }));
+      cfSocketOpenedAt = 0;
       cancelOrderbookSnapshotRetry();
       latest.connected = false;
 
@@ -1925,6 +1932,26 @@ app.get("/api/xrp-history", (req, res) => {
     firstTime: points[0]?.time || null,
     lastTime: points[points.length - 1]?.time || null,
     sampleCount: points.length
+  });
+});
+
+app.get("/api/cf-feed-health", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const now = Date.now();
+  const tickAt = Number(latest.cfTimestamp || 0);
+  res.json({
+    socketState: ws ? ws.readyState : "not_created",
+    socketOpen: Boolean(ws && ws.readyState === WebSocket.OPEN),
+    socketOpenedAt: cfSocketOpenedAt ? new Date(cfSocketOpenedAt).toISOString() : null,
+    benchmarkTickAt: tickAt ? new Date(tickAt).toISOString() : null,
+    benchmarkTickAgeMs: tickAt ? now - tickAt : null,
+    validTickCount: indexDiagnostics.validIndexTickCount,
+    lastRawMessageAt: indexDiagnostics.lastIndexMessageAt,
+    lastRejectedReason: indexDiagnostics.lastRejectedIndexReason,
+    lastRawIndexId: indexDiagnostics.lastRawIndexId,
+    lastRawPayloadKeys: indexDiagnostics.lastRawPayloadKeys,
+    subscriptions: { cf5hzSid, cf1hzSid },
+    lastRecoveryAt: lastCfRecoveryAt ? new Date(lastCfRecoveryAt).toISOString() : null
   });
 });
 
@@ -2266,12 +2293,22 @@ setInterval(() => {
     readyState: ready ? WebSocket.OPEN : -1,
     openState: WebSocket.OPEN,
     lastTickAt: latest.cfTimestamp,
+    connectedAt: cfSocketOpenedAt,
     now,
     lastRecoveryAt: lastCfRecoveryAt,
     staleAfterMs: 30000,
+    initialGraceMs: 20000,
     cooldownMs: 60000
   })) return;
-  const commands = buildCfRecoveryCommands([cf5hzSid, cf1hzSid], subId);
+
+  // If Kalshi never acknowledged the CF subscriptions, retry the missing
+  // channel subscriptions. If SIDs exist, refresh only their XRP index filters.
+  const missingChannels = [];
+  if (!cf5hzSid) missingChannels.push("cfbenchmarks_value_5hz");
+  if (!cf1hzSid) missingChannels.push("cfbenchmarks_value");
+  const commands = missingChannels.length
+    ? buildCfSubscribeCommands(missingChannels, subId)
+    : buildCfRecoveryCommands([cf5hzSid, cf1hzSid], subId);
   if (!commands.length) return;
   try {
     for (const command of commands) {
@@ -2279,7 +2316,11 @@ setInterval(() => {
       subId = Math.max(subId, command.id + 1);
     }
     lastCfRecoveryAt = now;
-    console.warn("CF FEED RECOVERY: refreshed XRP index subscriptions without interrupting Kalshi market streams");
+    console.warn("CF FEED RECOVERY:", JSON.stringify({
+      mode: missingChannels.length ? "retry_missing_subscription_ack" : "refresh_index_filter",
+      missingChannels, cf5hzSid, cf1hzSid,
+      lastValidTickAt: latest.cfTimestamp || null
+    }));
   } catch (error) {
     console.warn("CF FEED RECOVERY FAILED:", error.message);
   }
