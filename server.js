@@ -1609,7 +1609,11 @@ function connect() {
           // ORDERBOOK DELTA
 
           else {
-            const sequenceState = classifyOrderbookDelta(message.seq, lastOrderbookSeq);
+            const sequenceState = classifyOrderbookDelta(message.seq, lastOrderbookSeq, orderbookSync.canApplyDelta());
+
+            // Ignore deltas until a replacement snapshot is applied. Advancing
+            // lastOrderbookSeq here can make every in-flight snapshot appear stale.
+            if (sequenceState === "unsynced") return;
 
             if (sequenceState === "stale") {
               console.warn("STALE ORDERBOOK DELTA IGNORED:", JSON.stringify({
