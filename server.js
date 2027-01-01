@@ -14,7 +14,7 @@ const { createOrderbookSyncState } = require("./lib/orderbook-sync");
 const { snapshotRetryDelay } = require("./lib/orderbook-recovery");
 const { bufferOrderbookDelta, replayBufferedOrderbookDeltas } = require("./lib/orderbook-recovery-buffer");
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
-const { createXrpSpotMfiEngine } = require("./lib/xrp-spot-mfi");
+const { createKalshiContractIndicatorEngine } = require("./lib/kalshi-contract-indicators");
 const { shouldRecoverCfFeed, buildCfRecoveryCommands, buildCfSubscribeCommands } = require("./lib/cf-feed-recovery");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
@@ -76,7 +76,7 @@ let orderbookSid = null;
 let tradeSid = null;
 const pendingMarketSubscriptionChannels = new Set();
 const cvdEngine = createKalshiCvdEngine();
-const spotMfiEngine = createXrpSpotMfiEngine();
+const contractIndicatorEngine = createKalshiContractIndicatorEngine();
 let cf5hzSid = null;
 let cf1hzSid = null;
 let lastCfRecoveryAt = 0;
@@ -319,7 +319,7 @@ function evaluateShadowModels() {
     has30sBaseline: baseline30, has90sBaseline: baseline90,
     lastSampleAt: historyNewestAt === null ? null : new Date(historyNewestAt).toISOString()
   };
-  let forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted, spotMfi: spotMfiEngine.snapshot(sampledAt) });
+  let forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted, spotMfi: contractIndicatorEngine.snapshot(sampledAt).sides.yes });
   if (!forecast) {
     shadowEngineStatus.state = "warming";
     shadowEngineStatus.reason = !baseline30
@@ -441,7 +441,7 @@ function resolvePulseScalpOutcomes() {
 }
 function pulseScalpStats() {
   const now = Date.now();
-  const mfiSnapshot = spotMfiEngine.snapshot(now);
+  const mfiSnapshot = contractIndicatorEngine.snapshot(now).sides.yes;
   const snapshot = buildPulseScalpSnapshot(paperHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice, mfiSnapshot);
   const ticker = latest.marketTicker || null;
   const last = pulseScalpJournal.predictions[pulseScalpJournal.predictions.length - 1];
@@ -1365,6 +1365,7 @@ async function refreshActiveMarket() {
 
     latest.marketTicker = newTicker;
     cvdEngine.setMarket(newTicker);
+    contractIndicatorEngine.setMarket(newTicker);
     latest.marketStatus = market.status;
     const strikeResolution = resolveMarketStrike(market);
 
@@ -1612,7 +1613,11 @@ function connect() {
 
         // Kalshi public trade prints: bid takers are aggressive YES buyers; ask takers are sellers.
         if (message.type === "trade" && message.sid === tradeSid) {
-          if (data.market_ticker === latest.marketTicker && cvdEngine.recordTrade(data)) broadcast();
+          if (data.market_ticker === latest.marketTicker) {
+            const cvdAccepted = cvdEngine.recordTrade(data);
+            const indicatorAccepted = contractIndicatorEngine.recordTrade(data);
+            if (cvdAccepted || indicatorAccepted) broadcast();
+          }
         }
 
         // ORDERBOOK SNAPSHOTS AND DELTAS
@@ -2089,7 +2094,7 @@ app.get("/api/atlas-entry-exit", (req, res) => {
 
 app.get("/api/spot-mfi", (req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json(spotMfiEngine.snapshot());
+  res.json(contractIndicatorEngine.snapshot());
 });
 
 app.get("/api/cvd", (req, res) => {
@@ -2258,7 +2263,6 @@ setInterval(settlePaperTrades, 15000);
 // START KALSHI CONNECTION
 
 connect();
-spotMfiEngine.connect(WebSocket);
 
 // Shadow has its own clocked sampler instead of relying on websocket callback cadence.
 // The websocket handler updates latest.cfPrice; this timer builds a continuous local
