@@ -39,3 +39,17 @@ test("MFI stays warming until 15 populated bars and then calculates", () => {
   assert.equal(result.ready, true);
   assert.ok(result.value > 50);
 });
+
+test("5-minute MFI can warm up with 75 minutes of retained contract prints", () => {
+  const engine = createKalshiContractIndicatorEngine(), now = Math.floor(Date.now() / 300000) * 300000;
+  engine.setMarket("KXXRP15M-5M-WARMUP");
+  for (let i = 0; i < 16; i++) {
+    const at = now - (15 - i) * 300000;
+    assert.equal(engine.recordTrade({ market_ticker:"KXXRP15M-5M-WARMUP", trade_id:"5m-" + i,
+      yes_price_dollars:(0.40 + i * 0.001).toFixed(3), count_fp:"2", ts_ms:at }, now), true);
+  }
+  const snap = engine.snapshot(now);
+  assert.equal(snap.sides.yes.timeframes["5m"].barCount, 16);
+  assert.equal(snap.sides.yes.timeframes["5m"].ready, true);
+  assert.equal(snap.sides.no.timeframes["5m"].ready, true);
+});
