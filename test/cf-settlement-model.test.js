@@ -11,6 +11,7 @@ test("CF settlement challenger uses the official rolling average and strike", ()
     return30sPct: 0.02, return90sPct: 0.03, perSecondRmsPct: 0.001
   });
   assert.equal(result.status, "RESEARCH_ONLY_UNCALIBRATED");
+  assert.equal(result.modelVersion, "cf-opening-to-close-v2");
   assert.equal(result.settlementAverageUsed, true);
   assert.equal(result.rollingAverage, 2.11);
   assert.ok(Math.abs(result.openingAverageVsStrikePct - 0.23810) < 0.0001);
