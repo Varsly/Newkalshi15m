@@ -6,7 +6,7 @@ const { buildCfSettlementProjection, resolveCfSettlementOutcomes, scoreCfSettlem
 test("CF settlement challenger uses the official rolling average and strike", () => {
   const result = buildCfSettlementProjection({
     price: 2.12, strike: 2.10, settlementAverage: 2.11,
-    settlementAverageAgeMs: 900, settlementAverageWindowSize: 60,
+    settlementAverageAgeMs: 900, settlementAverageWindowSize: 1, settlementAverageWindowDurationMs: 60000,
     openingAverage: 2.10, secondsLeft: 300,
     return30sPct: 0.02, return90sPct: 0.03, perSecondRmsPct: 0.001
   });
@@ -20,12 +20,23 @@ test("CF settlement challenger uses the official rolling average and strike", ()
 test("CF challenger fails closed when the average is stale or incomplete", () => {
   const result = buildCfSettlementProjection({
     price: 2.12, strike: 2.10, settlementAverage: 2.11,
-    settlementAverageAgeMs: 9000, settlementAverageWindowSize: 60,
+    settlementAverageAgeMs: 9000, settlementAverageWindowSize: 1, settlementAverageWindowDurationMs: 60000,
     secondsLeft: 300
   });
   assert.equal(result.status, "WAIT");
   assert.equal(result.yesProbability, null);
   assert.equal(result.settlementAverageUsed, false);
+});
+
+test("CF challenger refuses a rolling average that does not cover a full minute", () => {
+  const result = buildCfSettlementProjection({
+    price: 2.12, strike: 2.10, settlementAverage: 2.11,
+    settlementAverageAgeMs: 900, settlementAverageWindowSize: 1,
+    settlementAverageWindowDurationMs: 1000,
+    secondsLeft: 300, perSecondRmsPct: 0.001
+  });
+  assert.equal(result.status, "WAIT");
+  assert.equal(result.yesProbability, null);
 });
 
 test("CF challenger scorecard uses one observation per market near five minutes", () => {
