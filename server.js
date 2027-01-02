@@ -81,6 +81,7 @@ let tradeSid = null;
 const pendingMarketSubscriptionChannels = new Set();
 const cvdEngine = createKalshiCvdEngine();
 const cfSettlementTracker = createCfSettlementTracker();
+let lastCfSettlementLogAt = 0;
 const contractIndicatorEngine = createKalshiContractIndicatorEngine();
 let cf5hzSid = null;
 let cf1hzSid = null;
@@ -1610,6 +1611,17 @@ function connect() {
             latest.cfSettlement = cfSettlementTracker.snapshot();
             const resolvedCfRows = resolveCfSettlementOutcomes(shadowJournal.predictions, latest.marketTicker, latest.cfSettlement);
             if (resolvedCfRows) saveShadowJournal();
+            if (Date.now() - lastCfSettlementLogAt >= 60000) {
+              lastCfSettlementLogAt = Date.now();
+              console.info("CF SETTLEMENT FEED:", JSON.stringify({
+                ticker: latest.marketTicker,
+                status: latest.cfSettlement.status,
+                rolling60s: latest.cfSettlement.rolling60s,
+                openingCaptured: latest.cfSettlement.openingCaptured,
+                finalMinute15m: latest.cfSettlement.finalMinute15m,
+                resolvedForecastRows: resolvedCfRows
+              }));
+            }
           }
           const value = data.value_usd ?? data.value ?? data.index_value ?? data.price ??
             data.cfbenchmarks_value ?? cf.value_usd ?? cf.value ?? cf.index_value ??
