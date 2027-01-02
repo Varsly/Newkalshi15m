@@ -1,11 +1,11 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { indicatorCombinationTournament } = require("../lib/model-lab-intelligence");
+const { indicatorCombinationTournament, modelTournament } = require("../lib/model-lab-intelligence");
 
 const names = ["momentum", "meanReversion", "mfi14SpotFast", "priceActionFast", "macdFast", "orderFlow", "marketImplied"];
 function makeRow(result, values, yesProbability = 50) {
-  return { result, yesProbability, components: Object.fromEntries(names.map((name, i) => [name, values[i]])) };
+  return { result, yesProbability, settlement: { ruleVersion: "cf-opening-average-v2" }, components: Object.fromEntries(names.map((name, i) => [name, values[i]])) };
 }
 
 test("enumerates all 2- and 3-component combinations", () => {
@@ -43,4 +43,15 @@ test("ignores unsettled and invalid outcomes", () => {
   ];
   const report = indicatorCombinationTournament(rows);
   assert.equal(report.completeCaseSamples, 2);
+});
+
+test("component tournament excludes legacy strike-only settlement labels", () => {
+  const rows = [
+    { result: "yes", settlement: { ruleVersion: "cf-opening-average-v2" }, components: { momentum: 80 } },
+    { result: "no", settlement: { ruleVersion: "cf-opening-average-v2" }, components: { momentum: 20 } },
+    { result: "yes", components: { momentum: 99 } }
+  ];
+  const report = modelTournament(rows);
+  assert.equal(report.models.momentum.samples, 2);
+  assert.equal(report.models.momentum.accuracy, 100);
 });
