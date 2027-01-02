@@ -2215,7 +2215,7 @@ app.get("/api/model-lab-intelligence", (req, res) => {
   const comparison = championChallenger(shadowJournal.predictions);
   const adaptiveWeights = regimeAdaptiveWeights(shadowJournal.predictions);
   res.json({ regime, tournament, combinationTournament, technicalAblation, comparison, adaptiveWeights, currentPrice: latest.cfPrice, strike: latest.strike,
-    sampleCount: paperHistory.length, resolvedForecasts: shadowJournal.predictions.filter(p => p.result === "yes" || p.result === "no").length,
+    sampleCount: paperHistory.length, resolvedForecasts: shadowJournal.predictions.filter(p => (p.result === "yes" || p.result === "no") && p.settlement && p.settlement.ruleVersion === "cf-opening-average-v2").length,
     paperOnly: true, autoPromotion: false, autoWeighting: false, updatedAt: new Date().toISOString() });
 });
 
