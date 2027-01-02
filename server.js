@@ -18,6 +18,7 @@ const { bufferOrderbookDelta, replayBufferedOrderbookDeltas } = require("./lib/o
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
 const { createKalshiContractIndicatorEngine } = require("./lib/kalshi-contract-indicators");
 const { createXrpSpotMfiEngine } = require("./lib/xrp-spot-mfi");
+const { calculateIndicatorAccuracy } = require("./lib/indicator-accuracy");
 const { shouldRecoverCfFeed, buildCfRecoveryCommands, buildCfSubscribeCommands } = require("./lib/cf-feed-recovery");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
@@ -488,7 +489,7 @@ function pulseScalpStats() {
       mfi1m: contractMfiSnapshot.sides.yes.timeframes["1m"].value,
       spotMfi15s: snapshot.mfi.timeframes["15s"].value,
       spotMfi1m: snapshot.mfi.timeframes["1m"].value,
-      mfiSource: "kalshi-contract-yes-v1", zoneAB: buildZoneAbSample(snapshot) });
+      mfiSource: "kalshi-contract-yes-v1", spotMfiSource: "coinbase-spot-xrp-usd-v1", zoneAB: buildZoneAbSample(snapshot) });
     savePulseScalpJournal();
   }
   resolvePulseScalpOutcomes();
@@ -502,21 +503,20 @@ function pulseScalpStats() {
       accuracyPct: decisive.length ? Number((correct / decisive.length * 100).toFixed(1)) : null,
       note: "Historical directional accuracy, not a probability forecast; flat outcomes excluded." };
   }
-  const indicatorAccuracy = (horizon, field) => {
-    const rows = pulseScalpJournal.predictions.filter(row => row.outcomes && row.outcomes[horizon] &&
-      ["UP", "DOWN"].includes(row.outcomes[horizon].actual) && row[field] !== null && row[field] !== undefined && Number.isFinite(Number(row[field])) &&
-      (!String(field).startsWith("mfi") || row.mfiSource === "kalshi-contract-yes-v1"));
-    const correct = rows.filter(row => (Number(row[field]) >= 50 ? "UP" : "DOWN") === row.outcomes[horizon].actual).length;
-    return { samples: rows.length, correct, accuracyPct: rows.length ? Number((correct / rows.length * 100).toFixed(1)) : null,
-      rule: "Above 50 = UP; below 50 = DOWN; flat outcomes excluded." };
-  };
+  const indicatorAccuracy = (horizon, field, source) => calculateIndicatorAccuracy(
+    pulseScalpJournal.predictions, horizon, field, source);
   const indicatorComparison = {
-    "15s": { rsi: indicatorAccuracy("15s", "rsi14"), mfi: indicatorAccuracy("15s", "mfi15s") },
-    "60s": { rsi: indicatorAccuracy("60s", "rsi14"), mfi: indicatorAccuracy("60s", "mfi1m") },
-    note: "Exploratory same-threshold comparison; RSI is legacy tick-sampled RSI while MFI uses Kalshi YES contract OHLCV bars. Historical Coinbase-MFI rows are excluded so source changes do not contaminate the sample. YES/NO MFI are complementary views of the same prints, not independent evidence."
+    "15s": { rsi: indicatorAccuracy("15s", "rsi14"), mfi: indicatorAccuracy("15s", "spotMfi15s", "coinbase-spot-xrp-usd-v1") },
+    "60s": { rsi: indicatorAccuracy("60s", "rsi14"), mfi: indicatorAccuracy("60s", "spotMfi1m", "coinbase-spot-xrp-usd-v1") },
+    note: "Exploratory same-threshold comparison; RSI is legacy tick-sampled RSI while MFI uses Coinbase XRP-USD spot OHLCV bars. Only rows with explicit Coinbase spot-MFI provenance are included; flat outcomes excluded."
+  };
+  const contractIndicatorComparison = {
+    "15s": indicatorAccuracy("15s", "mfi15s", "kalshi-contract-yes-v1"),
+    "60s": indicatorAccuracy("60s", "mfi1m", "kalshi-contract-yes-v1"),
+    note: "Kalshi YES-contract MFI is reported separately from Coinbase spot MFI and RSI; it measures contract-side pressure, not spot-wide volume."
   };
   const replay = buildPulseReplay(pulseScalpJournal.predictions, shadowHistory);
-  return { snapshot, scorecard, indicatorComparison, replay, spotMfi: spotMfiSnapshot, contractMfi: contractMfiSnapshot, journal: { total: pulseScalpJournal.predictions.length,
+  return { snapshot, scorecard, indicatorComparison, contractIndicatorComparison, replay, spotMfi: spotMfiSnapshot, contractMfi: contractMfiSnapshot, journal: { total: pulseScalpJournal.predictions.length,
     pending: pulseScalpJournal.predictions.filter(row => !row.outcomes || !row.outcomes["15s"] || !row.outcomes["60s"]).length,
     updatedAt: pulseScalpJournal.updatedAt,
     persistence: "Local service file; may reset if the hosting instance is replaced without persistent storage." },
