@@ -11,7 +11,7 @@ const profiles = {
 
 test("a moderate down impulse qualifies balanced and aggressive, not conservative", () => {
   const args = { price:0.7198, strike:0.7202, oneMinPct:-0.012, };
-  assert.equal(getProfileSignal({ ...args, profile:profiles.conservative }), "no");
+  assert.equal(getProfileSignal({ ...args, profile:profiles.conservative }), null);
   assert.equal(getProfileSignal({ ...args, profile:profiles.balanced }), "no");
   assert.equal(getProfileSignal({ ...args, profile:profiles.aggressive }), "no");
 });
