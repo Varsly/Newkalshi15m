@@ -782,8 +782,6 @@ function evaluatePaperEntry() {
       !Number.isFinite(strike) || strike <= 0 ? "missing-or-invalid-strike" :
       !Number.isFinite(time) ? "missing-index-timestamp" : "missing-market-ticker";
     paperStatus.lastSignal = "Waiting for valid market inputs · " + missing;
-    paperStatus.lastReasonCode = missing;
-    paperStatus.lastReasonAt = Date.now();
     const waitNow = Date.now();
     if (!paperStatus.lastReasonAt || waitNow - paperStatus.lastReasonAt > 30000 || paperStatus.lastReasonCode !== missing) {
       console.log("PAPER WAIT:", missing, JSON.stringify({ price, strike, time, ticker: latest.marketTicker }));
