@@ -1,0 +1,9 @@
+name = "atlas-xrp-monitor"
+main = "src/index.js"
+compatibility_date = "2027-01-02"
+
+[vars]
+ATLAS_BASE_URL = "https://newkalshi15m.onrender.com"
+
+[triggers]
+crons = ["*/5 * * * *"]
