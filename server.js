@@ -337,6 +337,7 @@ function evaluateShadowModels() {
     settlementAverage: cfAverage && cfAverage.value,
     settlementAverageAgeMs: cfAverage ? sampledAt - Number(cfAverage.windowEndExclusiveMs) : null,
     settlementAverageWindowSize: cfAverage && cfAverage.windowSize,
+    settlementAverageWindowDurationMs: cfAverage && cfAverage.windowDurationMs,
     openingAverage: cfOpeningAverage && cfOpeningAverage.value,
     secondsLeft,
     return30sPct: forecast && forecast.features && forecast.features.return30sPct,
