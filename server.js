@@ -32,6 +32,7 @@ const { createCfSettlementTracker } = require("./lib/cf-settlement");
 const { getMissingMarketChannels } = require("./lib/market-subscription");
 const { canManagePaperExit } = require("./lib/paper-exit-market");
 const { summarizeMarketEvents } = require("./lib/market-event-stats");
+const { getNetLossStopBid } = require("./lib/paper-risk");
 const { createSettlementCheckScheduler } = require("./lib/settlement-check-scheduler");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament, indicatorCombinationTournament } = require("./lib/model-lab-intelligence");
@@ -765,13 +766,17 @@ function managePaperExits() {
     const entry = Number(trade.entryPrice);
     if (!Number.isFinite(entry) || entry <= 0) continue;
     trade.peakBid = Math.max(Number(trade.peakBid || trade.quotedAsk || entry), bid);
-    // Simple, auditable contract-price exits: +18¢ take profit, -12¢ stop,
-    // and an 8¢ trailing giveback after the position first reaches +15¢.
+    // Stop against the all-in net loss target, including entry/exit fees and slippage.
+    // A gap through the trigger can still produce a larger realized loss.
+    const exitSlippage = 0.011, exitFee = 0.02;
+    const maxNetLoss = Number.isFinite(Number(trade.maxNetLoss)) ? Number(trade.maxNetLoss) : 0.12;
+    const netStopBid = Number.isFinite(Number(trade.stopTriggerBid)) ? Number(trade.stopTriggerBid) :
+      getNetLossStopBid({ entryPrice:entry, entryFee:Number(trade.fee || 0), exitFee, exitSlippage, maxNetLoss });
+    // Take profit remains +18c gross; trailing protection begins at +15c.
     const reason = bid >= entry + 0.18 ? "take-profit-18c" :
-      bid <= entry - 0.12 ? "protective-stop-12c" :
+      bid <= netStopBid ? "protective-stop-net-12c" :
       trade.peakBid >= entry + 0.15 && bid <= trade.peakBid - 0.08 ? "trailing-stop-8c" : null;
     if (!reason) continue;
-    const exitSlippage = 0.011, exitFee = 0.02;
     const exitPrice = Math.max(0.01, bid - exitSlippage);
     trade.status = "closed";
     trade.exitAt = new Date().toISOString();
@@ -888,7 +893,9 @@ function evaluatePaperEntry() {
       id:ticker + ":" + profile.id + ":" + Date.now(), ticker, marketEventId:ticker, side, contracts:1,
       strategyId:profile.id, strategy:profile.label + " · 1m momentum-v3",
       entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(quotedEntry.toFixed(4)), riskAdjustmentPct:10, calibrationMode, modeledFill,
-      slippage, fee, enteredAt:new Date().toISOString(), benchmarkAtEntry:price, strike,
+      slippage, fee, maxNetLoss:0.12,
+      stopTriggerBid:Number(getNetLossStopBid({ entryPrice, entryFee:fee, exitFee:0.02, exitSlippage:slippage, maxNetLoss:0.12 }).toFixed(4)),
+      enteredAt:new Date().toISOString(), benchmarkAtEntry:price, strike,
       fillSource:modeledFill ? "calibration-synthetic-50c+slippage" : "kalshi-derived-ask+1c-slippage", bookTrustedAtEntry:bookTrusted,
       oneMinChangePct:Number(oneMin.toFixed(5)), threeMinChangePct:threeMin === null ? null : Number(threeMin.toFixed(5)),
       secondsToCloseAtEntry:Math.round(remaining), status:"pending", pnl:null, grossPnl:null, result:null,
