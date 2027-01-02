@@ -82,6 +82,7 @@ const pendingMarketSubscriptionChannels = new Set();
 const cvdEngine = createKalshiCvdEngine();
 const cfSettlementTracker = createCfSettlementTracker();
 let lastCfSettlementLogAt = 0;
+let cf1hzPayloadLogged = false;
 const contractIndicatorEngine = createKalshiContractIndicatorEngine();
 let cf5hzSid = null;
 let cf1hzSid = null;
@@ -1603,6 +1604,17 @@ function connect() {
             return;
           }
           const indexId = data.index_id || data.indexId || cf.index_id || cf.indexId || cf.id || cf.index;
+          if (message.type === "cfbenchmarks_value" && !cf1hzPayloadLogged) {
+            cf1hzPayloadLogged = true;
+            console.info("CF 1HZ PAYLOAD SHAPE:", JSON.stringify({
+              messageKeys: Object.keys(message || {}),
+              dataKeys: Object.keys(data || {}),
+              payloadKeys: Object.keys(cf || {}),
+              indexId,
+              hasRollingAverage: !!(cf.avg_60s_data || data.avg_60s_data),
+              hasFinalMinuteAverage: !!(cf.last_60s_windowed_average_15min || data.last_60s_windowed_average_15min)
+            }));
+          }
           // The 1Hz CF channel carries settlement averages that are absent from the 5Hz tick channel.
           // Track them independently so a slightly older 1Hz timestamp cannot be discarded by the 5Hz spot watermark.
           const cfSettlementPayload = cf && typeof cf === "object" ? { ...cf, index_id: indexId } : { index_id: indexId };
