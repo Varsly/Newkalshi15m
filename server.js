@@ -1115,9 +1115,9 @@ async function getActiveMarket() {
   }
 
   try {
-    let markets = await readMarkets(baseUrl + "&status=open&limit=100", "status=open");
-    let queryMode = "status=open";
-    let now = Date.now();
+    const markets = await readMarkets(baseUrl + "&status=open&limit=100", "status=open");
+    const queryMode = "status=open";
+    const now = Date.now();
     const isCurrent = m => {
       if (!m || typeof m.ticker !== "string" || !m.ticker.startsWith("KXXRP15M-")) return false;
       const open = m.open_time ? Date.parse(m.open_time) : NaN;
@@ -1127,16 +1127,7 @@ async function getActiveMarket() {
         (!Number.isFinite(open) || open <= now) &&
         Number.isFinite(close) && close > now;
     };
-    let live = markets.filter(isCurrent);
-
-    // Retry the same series without the status filter if the filtered listing
-    // temporarily omits it. Still require an explicitly active/open current contract.
-    if (!live.length) {
-      markets = await readMarkets(baseUrl + "&limit=100", "unfiltered-fallback");
-      queryMode = "unfiltered-fallback";
-      now = Date.now();
-      live = markets.filter(isCurrent);
-    }
+    const live = markets.filter(isCurrent);
 
     live.sort((a, b) => (Date.parse(b.open_time || b.created_time || 0) || 0) -
       (Date.parse(a.open_time || a.created_time || 0) || 0));
