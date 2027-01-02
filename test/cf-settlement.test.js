@@ -16,6 +16,7 @@ test("extracts Kalshi CF trailing and final-minute XRP averages", () => {
   }});
   assert.equal(result.indexId, "XRPUSD_RTI");
   assert.equal(result.rolling60s.value, 2.1);
+  assert.equal(result.rolling60s.windowDurationMs, 60000);
   assert.equal(result.finalMinute15m.value, 2.12);
 });
 
