@@ -32,7 +32,7 @@ const { createCfSettlementTracker } = require("./lib/cf-settlement");
 const { getMissingMarketChannels } = require("./lib/market-subscription");
 const { canManagePaperExit } = require("./lib/paper-exit-market");
 const { summarizeMarketEvents } = require("./lib/market-event-stats");
-const { getNetLossStopBid } = require("./lib/paper-risk");
+const { getNetLossStopBid, getNetRewardRiskRatio } = require("./lib/paper-risk");
 const { createSettlementCheckScheduler } = require("./lib/settlement-check-scheduler");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament, indicatorCombinationTournament } = require("./lib/model-lab-intelligence");
@@ -183,6 +183,9 @@ const paperStatus = {
 };
 
 // PAPER-TRADING JOURNAL (simulation only; never submits real orders)
+// Require at least $1 of maximum net settlement reward for each $1 of planned net stop risk.
+// This is a maximum-payout filter, not an expected-return claim.
+const MIN_PAPER_NET_REWARD_RISK_RATIO = 1.0;
 const PAPER_FILE = path.join(__dirname, "data", "paper-trades.json");
 const HISTORY_FILE = path.join(__dirname, "data", "xrp-history.json");
 const paperHistory = [];
@@ -889,12 +892,22 @@ function evaluatePaperEntry() {
       reason("entry-cost-at-or-above-payout", "ask + slippage + fee=" + allInEntryCost.toFixed(4));
       continue;
     }
+    const maxNetLoss = 0.12;
+    const netRewardRiskRatio = getNetRewardRiskRatio({ entryPrice, entryFee:fee, maxNetLoss });
+    if (netRewardRiskRatio === null || netRewardRiskRatio < MIN_PAPER_NET_REWARD_RISK_RATIO) {
+      reason("insufficient-net-reward-risk", "maximum net settlement reward=" +
+        Math.max(0, 1 - entryPrice - fee).toFixed(4) + "; planned net loss=" +
+        maxNetLoss.toFixed(4) + "; reward/risk=" +
+        (netRewardRiskRatio === null ? "invalid" : netRewardRiskRatio.toFixed(3)) +
+        "; minimum=" + MIN_PAPER_NET_REWARD_RISK_RATIO.toFixed(2));
+      continue;
+    }
     const trade = {
       id:ticker + ":" + profile.id + ":" + Date.now(), ticker, marketEventId:ticker, side, contracts:1,
       strategyId:profile.id, strategy:profile.label + " · 1m momentum-v3",
       entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(quotedEntry.toFixed(4)), riskAdjustmentPct:10, calibrationMode, modeledFill,
-      slippage, fee, maxNetLoss:0.12,
-      stopTriggerBid:Number(getNetLossStopBid({ entryPrice, entryFee:fee, exitFee:0.02, exitSlippage:slippage, maxNetLoss:0.12 }).toFixed(4)),
+      slippage, fee, maxNetLoss, maxNetRewardRiskRatio:Number(netRewardRiskRatio.toFixed(4)),
+      stopTriggerBid:Number(getNetLossStopBid({ entryPrice, entryFee:fee, exitFee:0.02, exitSlippage:slippage, maxNetLoss }).toFixed(4)),
       enteredAt:new Date().toISOString(), benchmarkAtEntry:price, strike,
       fillSource:modeledFill ? "calibration-synthetic-50c+slippage" : "kalshi-derived-ask+1c-slippage", bookTrustedAtEntry:bookTrusted,
       oneMinChangePct:Number(oneMin.toFixed(5)), threeMinChangePct:threeMin === null ? null : Number(threeMin.toFixed(5)),
