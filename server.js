@@ -455,7 +455,7 @@ function resolvePulseScalpOutcomes() {
     row.outcomes = row.outcomes || {};
     for (const horizon of [{ key: "15s", ms: 15000 }, { key: "60s", ms: 60000 }]) {
       if (row.outcomes[horizon.key]) continue;
-      const future = paperHistory.find(point => Number(point.time) >= sampled + horizon.ms);
+      const future = shadowHistory.find(point => Number(point.time) >= sampled + horizon.ms);
       if (!future) continue;
       const movePct = (Number(future.price) / Number(row.price) - 1) * 100;
       const actual = Math.abs(movePct) < 0.008 ? "FLAT" : movePct > 0 ? "UP" : "DOWN";
@@ -469,7 +469,7 @@ function resolvePulseScalpOutcomes() {
 function pulseScalpStats() {
   const now = Date.now();
   const mfiSnapshot = contractIndicatorEngine.snapshot(now).sides.yes;
-  const snapshot = buildPulseScalpSnapshot(paperHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice, mfiSnapshot);
+  // Pulse direction must use the continuous CF benchmark history, not paperHistory,\n  // which only advances when the paper engine has a valid strike and evaluates an entry.\n  const snapshot = buildPulseScalpSnapshot(shadowHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice, mfiSnapshot);
   const ticker = latest.marketTicker || null;
   const last = pulseScalpJournal.predictions[pulseScalpJournal.predictions.length - 1];
   if (snapshot.status === "LIVE" && (!last || last.ticker !== ticker || now - Date.parse(last.sampledAt) >= 15000)) {
@@ -505,7 +505,7 @@ function pulseScalpStats() {
     "60s": { rsi: indicatorAccuracy("60s", "rsi14"), mfi: indicatorAccuracy("60s", "mfi1m") },
     note: "Exploratory same-threshold comparison; RSI is legacy tick-sampled RSI while MFI uses Kalshi YES contract OHLCV bars. Historical Coinbase-MFI rows are excluded so source changes do not contaminate the sample. YES/NO MFI are complementary views of the same prints, not independent evidence."
   };
-  const replay = buildPulseReplay(pulseScalpJournal.predictions, paperHistory);
+  const replay = buildPulseReplay(pulseScalpJournal.predictions, shadowHistory);
   return { snapshot, scorecard, indicatorComparison, replay, spotMfi: mfiSnapshot, journal: { total: pulseScalpJournal.predictions.length,
     pending: pulseScalpJournal.predictions.filter(row => !row.outcomes || !row.outcomes["15s"] || !row.outcomes["60s"]).length,
     updatedAt: pulseScalpJournal.updatedAt,
