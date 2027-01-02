@@ -36,8 +36,9 @@ test("does not use order flow or market quotes from an untrusted book", () => {
 });
 test("scores settled outcomes with Brier score", () => {
   const result = scoreShadowForecasts([
-    { yesProbability: 80, direction: "YES", result: "yes" },
-    { yesProbability: 20, direction: "NO", result: "no" }
+    { yesProbability: 80, direction: "YES", result: "yes", settlement: { ruleVersion: "cf-opening-average-v2" } },
+    { yesProbability: 20, direction: "NO", result: "no", settlement: { ruleVersion: "cf-opening-average-v2" } },
+    { yesProbability: 99, direction: "YES", result: "yes" }
   ]);
   assert.equal(result.resolved, 2);
   assert.equal(result.accuracy, 100);
