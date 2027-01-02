@@ -469,7 +469,9 @@ function resolvePulseScalpOutcomes() {
 function pulseScalpStats() {
   const now = Date.now();
   const mfiSnapshot = contractIndicatorEngine.snapshot(now).sides.yes;
-  // Pulse direction must use the continuous CF benchmark history, not paperHistory,\n  // which only advances when the paper engine has a valid strike and evaluates an entry.\n  const snapshot = buildPulseScalpSnapshot(shadowHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice, mfiSnapshot);
+  // Pulse direction must use the continuous CF benchmark history, not paperHistory,
+  // which only advances when the paper engine has a valid strike and evaluates an entry.
+  const snapshot = buildPulseScalpSnapshot(shadowHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice, mfiSnapshot);
   const ticker = latest.marketTicker || null;
   const last = pulseScalpJournal.predictions[pulseScalpJournal.predictions.length - 1];
   if (snapshot.status === "LIVE" && (!last || last.ticker !== ticker || now - Date.parse(last.sampledAt) >= 15000)) {
