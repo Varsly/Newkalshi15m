@@ -19,6 +19,20 @@ test("extracts Kalshi CF trailing and final-minute XRP averages", () => {
   assert.equal(result.finalMinute15m.value, 2.12);
 });
 
+test("decodes stringified nested CF payloads and preserves outer index id", () => {
+  const payload = {
+    index_id: "XRPUSD_RTI",
+    data: JSON.stringify({
+      avg_60s_data: avg("2.20", 100000),
+      last_60s_windowed_average_15min: avg("2.21", 100000)
+    })
+  };
+  const result = extractCfAverages(payload);
+  assert.equal(result.indexId, "XRPUSD_RTI");
+  assert.equal(result.rolling60s.value, 2.2);
+  assert.equal(result.finalMinute15m.value, 2.21);
+});
+
 test("captures opening average only at the market-open boundary", () => {
   const tracker = createCfSettlementTracker();
   tracker.setMarket({ ticker: "KXXRP15M-TEST", openTime: 100000, strike: 2.1 });
