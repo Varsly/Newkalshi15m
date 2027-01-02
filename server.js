@@ -2478,7 +2478,8 @@ setInterval(() => {
     connectedAt: cfSocketOpenedAt,
     now,
     lastRecoveryAt: lastCfRecoveryAt,
-    staleAfterMs: 30000,
+    // Recover before the paper engine's 15s freshness gate starts blocking entries.
+    staleAfterMs: 12000,
     initialGraceMs: 20000,
     cooldownMs: 60000
   })) return;
