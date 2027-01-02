@@ -855,9 +855,8 @@ function evaluatePaperEntry() {
   const bookTrusted = !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync");
   // Calibration/synthetic entries are disabled while we collect a clean sample.
   const calibrationMode = false;
-  // EXPERIMENTAL PAPER PROFILE: loosen directional thresholds to observe more
-  // entries, while keeping hard data-quality and payout protections intact.
-  // This changes simulated trade frequency only; never submits real orders.
+  // EXPERIMENTAL PAPER PROFILES: compare distinct momentum thresholds while
+  // keeping hard data-quality and payout protections intact. Paper-only.
   // Distinct 1m momentum thresholds make these three paper portfolios a useful
   // threshold experiment instead of three near-identical copies of every signal.
   // Thresholds are percentages: 0.02 = 0.02% over the preceding 60 seconds.
