@@ -2367,7 +2367,14 @@ function sampleShadowHistory() {
     oldestAgeMs: shadowHistory.length ? now - Number(shadowHistory[0].time) : null,
     newestAgeMs: shadowHistory.length ? now - Number(shadowHistory[shadowHistory.length - 1].time) : null,
     sourceTickAgeMs: Math.round(age),
-    latestPrice: price
+    latestPrice: price,
+    cfSettlementStatus: latest.cfSettlement?.status || "UNAVAILABLE",
+    cfRollingAverageAgeMs: latest.cfSettlement?.rolling60s?.ageMs ?? null,
+    cfRollingAverageWindowSize: latest.cfSettlement?.rolling60s?.windowSize ?? null,
+    cfOpeningAverageCaptured: !!latest.cfSettlement?.openingCaptured,
+    cfFinalAverage: latest.cfSettlement?.finalMinute15m?.value ?? null,
+    cfChallengerStatus: latest.cfSettlementChallenger?.status || "WAIT",
+    cfChallengerYesProbability: latest.cfSettlementChallenger?.yesProbability ?? null
   };
   if (now - lastShadowSamplerLogAt >= 30000) {
     lastShadowSamplerLogAt = now;
