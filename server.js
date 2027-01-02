@@ -6,7 +6,7 @@ const crypto = require("crypto");
 const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { buildCfSettlementProjection, resolveCfSettlementOutcomes, scoreCfSettlementProjections } = require("./lib/cf-settlement-model");
-const { shouldRefreshActiveMarket } = require("./lib/market-refresh-policy");
+const { shouldRefreshActiveMarket, marketRetryDelayMs } = require("./lib/market-refresh-policy");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { normalizeOrderbookPriceKey } = require("./lib/orderbook-price-key");
 const { isMaterialOrderbookSize } = require("./lib/orderbook-size");
@@ -784,7 +784,12 @@ function evaluatePaperEntry() {
     paperStatus.lastSignal = "Waiting for valid market inputs · " + missing;
     paperStatus.lastReasonCode = missing;
     paperStatus.lastReasonAt = Date.now();
-    console.log("PAPER WAIT:", missing, JSON.stringify({ price, strike, time, ticker: latest.marketTicker }));
+    const waitNow = Date.now();
+    if (!paperStatus.lastReasonAt || waitNow - paperStatus.lastReasonAt > 30000 || paperStatus.lastReasonCode !== missing) {
+      console.log("PAPER WAIT:", missing, JSON.stringify({ price, strike, time, ticker: latest.marketTicker }));
+      paperStatus.lastReasonAt = waitNow;
+      paperStatus.lastReasonCode = missing;
+    }
     return;
   }
   const last = paperHistory[paperHistory.length - 1];
@@ -1095,7 +1100,16 @@ async function getActiveMarket() {
       headers: { "Accept": "application/json" },
       signal: controller.signal
     });
-    if (!response.ok) throw new Error("Kalshi market REST HTTP " + response.status + " (" + mode + ")");
+    if (!response.ok) {
+      const retryHeader = response.headers && response.headers.get("retry-after");
+      const retrySeconds = Number(retryHeader);
+      const retryDate = retryHeader && !Number.isFinite(retrySeconds) ? Date.parse(retryHeader) : NaN;
+      const retryAfterMs = Number.isFinite(retrySeconds) ? retrySeconds * 1000 :
+        Number.isFinite(retryDate) ? Math.max(0, retryDate - Date.now()) : null;
+      const error = new Error("Kalshi market REST HTTP " + response.status + " (" + mode + ")");
+      if (retryAfterMs !== null) error.retryAfterMs = retryAfterMs;
+      throw error;
+    }
     const body = await response.json();
     return Array.isArray(body.markets) ? body.markets : [];
   }
@@ -1150,7 +1164,9 @@ async function getActiveMarket() {
       selectedTicker: null,
       lastError: error.name === "AbortError" ? "Kalshi market lookup timed out after 8000ms" : error.message
     };
-    throw new Error(lastMarketLookupDiagnostics.lastError);
+    const wrapped = new Error(lastMarketLookupDiagnostics.lastError);
+    if (Number.isFinite(Number(error.retryAfterMs))) wrapped.retryAfterMs = Number(error.retryAfterMs);
+    throw wrapped;
   } finally {
     clearTimeout(timeout);
   }
@@ -1450,7 +1466,7 @@ async function refreshActiveMarket() {
 
   } catch (error) {
     marketRefreshFailureCount = Math.min(6, marketRefreshFailureCount + 1);
-    const backoffMs = Math.min(120000, 15000 * (2 ** (marketRefreshFailureCount - 1)));
+    const backoffMs = marketRetryDelayMs(marketRefreshFailureCount, error.retryAfterMs);
     marketRefreshRetryAt = Date.now() + backoffMs;
     console.error("MARKET REFRESH FAILED:", error.message, "retryInMs=" + backoffMs, "failureCount=" + marketRefreshFailureCount);
     setError(
