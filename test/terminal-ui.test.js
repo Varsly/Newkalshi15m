@@ -25,3 +25,11 @@ test("Atlas terminal inline browser JavaScript parses", () => {
   assert.equal(scripts.length, 1, "expected one inline application script");
   assert.doesNotThrow(() => new vm.Script(scripts[0][1], { filename: "terminal-inline.js" }));
 });
+
+
+test("Atlas terminal starts the CF scorecard and checks live websocket freshness", () => {
+  assert.match(html, /refreshCfScorecard\(\);/);
+  assert.match(html, /setInterval\(refreshCfScorecard,30000\)/);
+  assert.match(html, /SOCKET HEARTBEAT STALE/);
+  assert.match(html, /LIVE FEED/);
+});
