@@ -55,6 +55,28 @@ test("captures opening average only at the market-open boundary", () => {
   assert.equal(tracker.snapshot(100000).openingVsStrike, 0);
 });
 
+test("recovers the opening average when the next market rollover is delayed", () => {
+  const tracker = createCfSettlementTracker();
+  tracker.setMarket({ ticker: "KXXRP15M-PREVIOUS", openTime: 40000, strike: 2.0 });
+
+  // The CF stream observes the next contract's opening boundary while the
+  // market API still reports the previous ticker.
+  tracker.ingest({
+    msg: { index_id: "XRPUSD_RTI", avg_60s_data: avg(2.11, 100000) }
+  }, 100000);
+
+  // The active-market endpoint does not advance to the next ticker until later.
+  tracker.setMarket({
+    ticker: "KXXRP15M-NEXT", openTime: 100000, strike: 2.11
+  });
+
+  const snapshot = tracker.snapshot(280000);
+  assert.equal(snapshot.openingCaptured, true);
+  assert.equal(snapshot.opening60s.value, 2.11);
+  assert.equal(snapshot.openingVsStrike, 0);
+  assert.equal(snapshot.status, "TRACKING_TO_SETTLEMENT");
+});
+
 test("does not infer opening average when the opening window was missed", () => {
   const tracker = createCfSettlementTracker();
   tracker.setMarket({ ticker: "KXXRP15M-TEST", openTime: 100000, strike: 2.1 });
