@@ -14,6 +14,8 @@ test("CF settlement challenger uses the official rolling average and strike", ()
   assert.equal(result.settlementAverageUsed, true);
   assert.equal(result.rollingAverage, 2.11);
   assert.equal(result.openingAverageVsStrikePct, 0);
+  assert.ok(Math.abs(result.rollingVsOpeningPct - 0.47619) < 0.0001);
+  assert.match(result.openingReferenceStatus, /AVAILABLE/);
   assert.ok(result.yesProbability > 50);
 });
 
@@ -76,4 +78,18 @@ test("CF settlement resolver refuses incomplete or missing settlement data", () 
     finalMinuteComplete: false, finalVsStrike: 0.01
   }), 0);
   assert.equal(rows[0].result, null);
+});
+
+test("CF challenger exposes missing opening reference without inventing one", () => {
+  const result = buildCfSettlementProjection({
+    price: 2.12, strike: 2.10, settlementAverage: 2.11,
+    settlementAverageAgeMs: 900, settlementAverageWindowSize: 60,
+    settlementAverageWindowDurationMs: 60000,
+    secondsLeft: 300, perSecondRmsPct: 0.001
+  });
+  assert.equal(result.status, "RESEARCH_ONLY_UNCALIBRATED");
+  assert.equal(result.openingAverage, null);
+  assert.equal(result.openingAverageVsStrikePct, null);
+  assert.equal(result.rollingVsOpeningPct, null);
+  assert.match(result.openingReferenceStatus, /MISSING/);
 });
