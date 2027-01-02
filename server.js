@@ -2171,7 +2171,8 @@ app.get("/api/atlas-entry-exit", (req, res) => {
   const quotesValid = values.every(Number.isFinite) && values.every(v => v > 0 && v < 1) &&
     Number(latest.yesBid) < Number(latest.yesAsk) && Number(latest.noBid) < Number(latest.noAsk);
   const market = { tickAgeMs, secondsToClose, bookTrusted, quotesValid, ticker: latest.marketTicker,
-    yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk };
+    yesBid: latest.yesBid, yesAsk: latest.yesAsk, noBid: latest.noBid, noAsk: latest.noAsk,
+    feeType: "quadratic", feeMultiplier: 1 };
   const forecast = shadowEngineStatus.latestForecast;
   const flow = cvdEngine.snapshot(now);
   const valueDecision = evaluateValue({ forecast, market, calibration: predictionStats(), flow, snapshot: stats.snapshot, now });
