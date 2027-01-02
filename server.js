@@ -338,7 +338,7 @@ function evaluateShadowModels() {
     secondsLeft,
     return30sPct: forecast && forecast.features && forecast.features.return30sPct,
     return90sPct: forecast && forecast.features && forecast.features.return90sPct,
-    volatility30sPct: forecast && forecast.features && forecast.features.volatility30sRmsPct
+    perSecondRmsPct: forecast && forecast.features && forecast.features.volatility30sRmsPct
   });
   latest.cfSettlementChallenger = cfSettlementProjection;
   if (!forecast) {
