@@ -1236,6 +1236,8 @@ function clearOrderbook() {
   latest.yesAsk = null;
   latest.noBid = null;
   latest.noAsk = null;
+  latest.orderbookTrusted = false;
+  latest.orderbookHealthStatus = "awaiting_snapshot";
 }
 
 
@@ -1347,6 +1349,10 @@ function updateOrderbookQuotes() {
 
   orderbookHealth.lastTrustedAt = lastTrustedBookAt ? new Date(lastTrustedBookAt).toISOString() : null;
   orderbookHealth.lastTrustedQuotes = lastTrustedBookQuotes;
+  // Publish the actual sequence/snapshot trust gate with every feed snapshot.
+  // Clean-looking quotes are not trusted until the sequence is synchronized.
+  latest.orderbookTrusted = !orderbookNeedsSnapshot && orderbookHealth.status === "trusted";
+  latest.orderbookHealthStatus = orderbookHealth.status;
   broadcast();
 }
 
