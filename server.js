@@ -483,7 +483,11 @@ function pulseScalpStats() {
       trend: snapshot.trend, setup: snapshot.setup, setupSide: snapshot.setupSide,
       direction15s: snapshot.horizons["15s"].direction, direction60s: snapshot.horizons["60s"].direction,
       momentum15sPct: snapshot.momentum15sPct, momentum60sPct: snapshot.momentum60sPct,
-      rsi14: snapshot.rsi14, mfi15s: snapshot.mfi.timeframes["15s"].value, mfi1m: snapshot.mfi.timeframes["1m"].value,
+      rsi14: snapshot.rsi14,
+      mfi15s: contractMfiSnapshot.sides.yes.timeframes["15s"].value,
+      mfi1m: contractMfiSnapshot.sides.yes.timeframes["1m"].value,
+      spotMfi15s: snapshot.mfi.timeframes["15s"].value,
+      spotMfi1m: snapshot.mfi.timeframes["1m"].value,
       mfiSource: "kalshi-contract-yes-v1", zoneAB: buildZoneAbSample(snapshot) });
     savePulseScalpJournal();
   }
@@ -512,11 +516,11 @@ function pulseScalpStats() {
     note: "Exploratory same-threshold comparison; RSI is legacy tick-sampled RSI while MFI uses Kalshi YES contract OHLCV bars. Historical Coinbase-MFI rows are excluded so source changes do not contaminate the sample. YES/NO MFI are complementary views of the same prints, not independent evidence."
   };
   const replay = buildPulseReplay(pulseScalpJournal.predictions, shadowHistory);
-  return { snapshot, scorecard, indicatorComparison, replay, spotMfi: mfiSnapshot, journal: { total: pulseScalpJournal.predictions.length,
+  return { snapshot, scorecard, indicatorComparison, replay, spotMfi: spotMfiSnapshot, contractMfi: contractMfiSnapshot, journal: { total: pulseScalpJournal.predictions.length,
     pending: pulseScalpJournal.predictions.filter(row => !row.outcomes || !row.outcomes["15s"] || !row.outcomes["60s"]).length,
     updatedAt: pulseScalpJournal.updatedAt,
     persistence: "Local service file; may reset if the hosting instance is replaced without persistent storage." },
-    paperOnly: true, contractMfi: contractMfiSnapshot, spotMfi: spotMfiSnapshot, note: "Scalp scores are heuristic setup-strength points, not calibrated win probabilities or trading instructions." };
+    paperOnly: true, note: "Scalp scores are heuristic setup-strength points, not calibrated win probabilities or trading instructions." };
 }
 
 function saveXrpHistory(force = false) {
@@ -2176,6 +2180,12 @@ app.get("/api/atlas-entry-exit", (req, res) => {
   res.json({ ...buildEntryExit(stats.snapshot, market, forecast, now, flow), valueDecision });
 });
 
+app.get("/api/contract-mfi", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(contractIndicatorEngine.snapshot());
+});
+
+// Backwards-compatible alias; this endpoint has always returned contract-side MFI.
 app.get("/api/spot-mfi", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(contractIndicatorEngine.snapshot());
