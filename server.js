@@ -5,7 +5,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
-const { buildCfSettlementProjection, scoreCfSettlementProjections } = require("./lib/cf-settlement-model");
+const { buildCfSettlementProjection, resolveCfSettlementOutcomes, scoreCfSettlementProjections } = require("./lib/cf-settlement-model");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { normalizeOrderbookPriceKey } = require("./lib/orderbook-price-key");
 const { isMaterialOrderbookSize } = require("./lib/orderbook-size");
@@ -1599,7 +1599,11 @@ function connect() {
           // The 1Hz CF channel carries settlement averages that are absent from the 5Hz tick channel.
           // Track them independently so a slightly older 1Hz timestamp cannot be discarded by the 5Hz spot watermark.
           const cfSettlementChanged = cfSettlementTracker.ingest(message);
-          if (cfSettlementChanged) latest.cfSettlement = cfSettlementTracker.snapshot();
+          if (cfSettlementChanged) {
+            latest.cfSettlement = cfSettlementTracker.snapshot();
+            const resolvedCfRows = resolveCfSettlementOutcomes(shadowJournal.predictions, latest.marketTicker, latest.cfSettlement);
+            if (resolvedCfRows) saveShadowJournal();
+          }
           const value = data.value_usd ?? data.value ?? data.index_value ?? data.price ??
             data.cfbenchmarks_value ?? cf.value_usd ?? cf.value ?? cf.index_value ??
             cf.price ?? cf.cfbenchmarks_value ?? cf.data?.value ?? cf.data?.price;
