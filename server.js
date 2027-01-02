@@ -1617,7 +1617,7 @@ function connect() {
           }
           // The 1Hz CF channel carries settlement averages that are absent from the 5Hz tick channel.
           // Track them independently so a slightly older 1Hz timestamp cannot be discarded by the 5Hz spot watermark.
-          const cfSettlementPayload = cf && typeof cf === "object" ? { ...cf, index_id: indexId } : { index_id: indexId };
+          const cfSettlementPayload = data && typeof data === "object" ? { ...data, ...(cf && typeof cf === "object" ? cf : {}), index_id: indexId } : { index_id: indexId };
           const cfSettlementChanged = cfSettlementTracker.ingest(cfSettlementPayload);
           if (cfSettlementChanged) {
             latest.cfSettlement = cfSettlementTracker.snapshot();
