@@ -8,7 +8,7 @@ test("CF settlement challenger uses the official rolling average and strike", ()
     price: 2.12, strike: 2.10, settlementAverage: 2.11,
     settlementAverageAgeMs: 900, settlementAverageWindowSize: 60,
     openingAverage: 2.10, secondsLeft: 300,
-    return30sPct: 0.02, return90sPct: 0.03, volatility30sPct: 0.001
+    return30sPct: 0.02, return90sPct: 0.03, perSecondRmsPct: 0.001
   });
   assert.equal(result.status, "RESEARCH_ONLY_UNCALIBRATED");
   assert.equal(result.settlementAverageUsed, true);
