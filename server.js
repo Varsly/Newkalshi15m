@@ -33,6 +33,7 @@ const { getMissingMarketChannels } = require("./lib/market-subscription");
 const { canManagePaperExit } = require("./lib/paper-exit-market");
 const { summarizeMarketEvents } = require("./lib/market-event-stats");
 const { getNetLossStopBid, getNetRewardRiskRatio } = require("./lib/paper-risk");
+const { getProfileSignal } = require("./lib/paper-profile-signal");
 const { createSettlementCheckScheduler } = require("./lib/settlement-check-scheduler");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament, indicatorCombinationTournament } = require("./lib/model-lab-intelligence");
@@ -854,26 +855,25 @@ function evaluatePaperEntry() {
   const bookTrusted = !orderbookNeedsSnapshot && !latest.errors.includes("Order book crossed or out of sync");
   // Calibration/synthetic entries are disabled while we collect a clean sample.
   const calibrationMode = false;
-  // EXPERIMENTAL PAPER PROFILE: loosen directional thresholds to observe more
-  // entries, while keeping hard data-quality and payout protections intact.
-  // This changes simulated trade frequency only; never submits real orders.
+  // EXPERIMENTAL PAPER PROFILES: compare distinct momentum thresholds while
+  // keeping hard data-quality and payout protections intact. Paper-only.
+  // Distinct 1m momentum thresholds make these three paper portfolios a useful
+  // threshold experiment instead of three near-identical copies of every signal.
+  // Thresholds are percentages: 0.02 = 0.02% over the preceding 60 seconds.
   const profiles = [
-    { id:"conservative", label:"Conservative · relaxed", one:0.0060, three:0.0120, gap:0.000040, maxSpread:0.120 },
-    { id:"balanced", label:"Balanced · relaxed", one:0.0018, three:0.0035, gap:0.000015, maxSpread:0.220 },
-    { id:"aggressive", label:"Aggressive · relaxed", one:0.0004, three:0.0008, gap:0.000004, maxSpread:0.300 }
+    { id:"conservative", label:"Conservative · 1m 0.020%", one:0.0200, gap:0.000080, maxSpread:0.120 },
+    { id:"balanced", label:"Balanced · 1m 0.010%", one:0.0100, gap:0.000040, maxSpread:0.180 },
+    { id:"aggressive", label:"Aggressive · 1m 0.003%", one:0.0030, gap:0.000015, maxSpread:0.250 }
   ];
   const learning = selfLearningState.model || adaptiveLearning();
-  for (const profile of profiles) { const m = learning.profiles[profile.id].thresholdMultiplier; profile.one *= m; profile.three *= m; }
+  for (const profile of profiles) profile.one *= learning.profiles[profile.id].thresholdMultiplier;
   let entered = 0, evaluated = 0;
   for (const profile of profiles) {
     const already = paperJournal.trades.some(t => t.ticker === ticker && t.strategyId === profile.id);
     if (already) continue;
     evaluated++;
-    let side = null;
-    const strikeGap = Math.abs(price - strike) / strike;
-    if (price > strike && oneMin >= profile.one && strikeGap >= profile.gap) side = "yes";
-    if (price < strike && oneMin <= -profile.one && strikeGap >= profile.gap) side = "no";
-    // No fallback direction: entries require the configured momentum conditions.
+    const side = getProfileSignal({ price, strike, oneMinPct:oneMin, profile });
+    // No fallback direction: each profile must meet its own momentum and strike-gap thresholds.
     if (!side) continue;
     const liveAsk = side === "yes" ? Number(latest.yesAsk) : Number(latest.noAsk);
     const liveBid = side === "yes" ? Number(latest.yesBid) : Number(latest.noBid);
@@ -904,7 +904,8 @@ function evaluatePaperEntry() {
     }
     const trade = {
       id:ticker + ":" + profile.id + ":" + Date.now(), ticker, marketEventId:ticker, side, contracts:1,
-      strategyId:profile.id, strategy:profile.label + " · 1m momentum-v3",
+      strategyId:profile.id, strategy:profile.label + " · profile-threshold-v4",
+      requiredOneMinPct:Number(profile.one.toFixed(5)),
       entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(quotedEntry.toFixed(4)), riskAdjustmentPct:10, calibrationMode, modeledFill,
       slippage, fee, maxNetLoss, maxNetRewardRiskRatio:Number(netRewardRiskRatio.toFixed(4)),
       stopTriggerBid:Number(getNetLossStopBid({ entryPrice, entryFee:fee, exitFee:0.02, exitSlippage:slippage, maxNetLoss }).toFixed(4)),
