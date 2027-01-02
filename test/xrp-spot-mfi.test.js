@@ -52,3 +52,22 @@ test("VWAP ignores trades outside the rolling 60-minute window", () => {
   assert.equal(snap.vwap.value,100);
   assert.equal(snap.vwap.deviationPct,0);
 });
+
+test("spot MFI engine retains enough continuous history for 5-minute bars", () => {
+  const engine=createXrpSpotMfiEngine(), now=Math.floor(Date.now()/300000)*300000;
+  class FakeWebSocket {
+    constructor() { FakeWebSocket.current=this; this.handlers={}; }
+    on(event, handler) { this.handlers[event]=handler; }
+    send() {}
+  }
+  engine.connect(FakeWebSocket);
+  FakeWebSocket.current.handlers.open();
+  for(let i=0;i<16;i++) {
+    assert.equal(engine.recordTrade({trade_id:"5m-"+i,time:new Date(now-(15-i)*300000).toISOString(),
+      price:String(0.50+i*0.001),size:"2"}),true);
+  }
+  const snap=engine.snapshot(now);
+  assert.equal(snap.timeframes["5m"].barCount,16);
+  assert.equal(snap.timeframes["5m"].ready,true);
+  assert.equal(snap.status,"LIVE");
+});
