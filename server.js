@@ -17,6 +17,7 @@ const { snapshotRetryDelay } = require("./lib/orderbook-recovery");
 const { bufferOrderbookDelta, replayBufferedOrderbookDeltas } = require("./lib/orderbook-recovery-buffer");
 const { createKalshiCvdEngine } = require("./lib/kalshi-cvd");
 const { createKalshiContractIndicatorEngine } = require("./lib/kalshi-contract-indicators");
+const { createXrpSpotMfiEngine } = require("./lib/xrp-spot-mfi");
 const { shouldRecoverCfFeed, buildCfRecoveryCommands, buildCfSubscribeCommands } = require("./lib/cf-feed-recovery");
 const { buildPulseScalpSnapshot } = require("./lib/pulse-scalping");
 const { buildPulseReplay } = require("./lib/pulse-replay");
@@ -84,6 +85,8 @@ const cfSettlementTracker = createCfSettlementTracker();
 let lastCfSettlementLogAt = 0;
 let cf1hzPayloadLogged = false;
 const contractIndicatorEngine = createKalshiContractIndicatorEngine();
+const xrpSpotMfiEngine = createXrpSpotMfiEngine();
+xrpSpotMfiEngine.connect(WebSocket);
 let cf5hzSid = null;
 let cf1hzSid = null;
 let lastCfRecoveryAt = 0;
@@ -329,7 +332,7 @@ function evaluateShadowModels() {
     has30sBaseline: baseline30, has90sBaseline: baseline90,
     lastSampleAt: historyNewestAt === null ? null : new Date(historyNewestAt).toISOString()
   };
-  let forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted, spotMfi: contractIndicatorEngine.snapshot(sampledAt).sides.yes });
+  let forecast = buildShadowForecast({ history: shadowHistory, price: Number(latest.cfPrice), strike: modelStrike, timestamp: sampledAt, secondsLeft, orderBook, quotes: { yesBid: latest.yesBid, yesAsk: latest.yesAsk }, bookTrusted: directionalOnly ? false : bookTrusted, spotMfi: xrpSpotMfiEngine.snapshot(sampledAt) });
   const cfAverage = latest.cfSettlement && latest.cfSettlement.rolling60s;
   const cfOpeningAverage = latest.cfSettlement && latest.cfSettlement.opening60s;
   const cfSettlementProjection = buildCfSettlementProjection({
@@ -468,10 +471,11 @@ function resolvePulseScalpOutcomes() {
 }
 function pulseScalpStats() {
   const now = Date.now();
-  const mfiSnapshot = contractIndicatorEngine.snapshot(now).sides.yes;
+  const contractMfiSnapshot = contractIndicatorEngine.snapshot(now);
+  const spotMfiSnapshot = xrpSpotMfiEngine.snapshot(now);
   // Pulse direction must use the continuous CF benchmark history, not paperHistory,
   // which only advances when the paper engine has a valid strike and evaluates an entry.
-  const snapshot = buildPulseScalpSnapshot(shadowHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice, mfiSnapshot);
+  const snapshot = buildPulseScalpSnapshot(shadowHistory, now, latest.strike, latest.marketCloseTime, latest.cfPrice, spotMfiSnapshot);
   const ticker = latest.marketTicker || null;
   const last = pulseScalpJournal.predictions[pulseScalpJournal.predictions.length - 1];
   if (snapshot.status === "LIVE" && (!last || last.ticker !== ticker || now - Date.parse(last.sampledAt) >= 15000)) {
@@ -512,7 +516,7 @@ function pulseScalpStats() {
     pending: pulseScalpJournal.predictions.filter(row => !row.outcomes || !row.outcomes["15s"] || !row.outcomes["60s"]).length,
     updatedAt: pulseScalpJournal.updatedAt,
     persistence: "Local service file; may reset if the hosting instance is replaced without persistent storage." },
-    paperOnly: true, note: "Scalp scores are heuristic setup-strength points, not calibrated win probabilities or trading instructions." };
+    paperOnly: true, contractMfi: contractMfiSnapshot, spotMfi: spotMfiSnapshot, note: "Scalp scores are heuristic setup-strength points, not calibrated win probabilities or trading instructions." };
 }
 
 function saveXrpHistory(force = false) {
@@ -2175,6 +2179,11 @@ app.get("/api/atlas-entry-exit", (req, res) => {
 app.get("/api/spot-mfi", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(contractIndicatorEngine.snapshot());
+});
+
+app.get("/api/xrp-spot-mfi", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(xrpSpotMfiEngine.snapshot());
 });
 
 app.get("/api/cvd", (req, res) => {
