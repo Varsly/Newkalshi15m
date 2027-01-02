@@ -5,7 +5,7 @@ const { regimeAdaptiveWeights, componentStats } = require("../lib/regime-adaptiv
 
 const components = ["momentum", "mfi14SpotFast"];
 function row(regime, result, momentum, mfi) {
-  return { regime, result, components: { momentum, mfi14SpotFast: mfi } };
+  return { regime, result, settlement: { ruleVersion: "cf-opening-average-v2" }, components: { momentum, mfi14SpotFast: mfi } };
 }
 
 test("keeps equal weights until each component reaches regime sample threshold", () => {
@@ -44,4 +44,15 @@ test("uses neutral baseline when a component has no skill or observations", () =
   const report = regimeAdaptiveWeights([], { components, minimumSample: 30 });
   assert.equal(report.regimes.UNLABELED.ready, false);
   assert.deepEqual(report.regimes.UNLABELED.weights, { momentum: 0.5, mfi14SpotFast: 0.5 });
+});
+
+test("legacy strike-only outcomes do not count toward adaptive weights", () => {
+  const legacy = Array.from({ length: 40 }, (_, i) => ({
+    regime: "TREND", result: i % 2 ? "yes" : "no",
+    components: { momentum: 90, mfi14SpotFast: 50 }
+  }));
+  const report = regimeAdaptiveWeights(legacy, { components, minimumSample: 30 });
+  assert.equal(report.regimes.TREND, undefined);
+  assert.equal(report.regimes.UNLABELED.ready, false);
+  assert.equal(report.regimes.UNLABELED.components.momentum.samples, 0);
 });
