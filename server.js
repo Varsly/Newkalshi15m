@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const path = require("path");
 const { buildShadowForecast, scoreShadowForecasts } = require("./lib/shadow-models");
 const { buildCfSettlementProjection, resolveCfSettlementOutcomes, scoreCfSettlementProjections } = require("./lib/cf-settlement-model");
+const { shouldRefreshActiveMarket } = require("./lib/market-refresh-policy");
 const { inspectBinaryBook } = require("./lib/orderbook-guard");
 const { normalizeOrderbookPriceKey } = require("./lib/orderbook-price-key");
 const { isMaterialOrderbookSize } = require("./lib/orderbook-size");
@@ -1350,7 +1351,9 @@ function subscribeMissingMarketChannels(ticker) {
 // CHECK FOR NEW XRP MARKET
 
 async function refreshActiveMarket() {
-  if (refreshingMarket || Date.now() < marketRefreshRetryAt) {
+  const now = Date.now();
+  if (refreshingMarket || now < marketRefreshRetryAt ||
+      !shouldRefreshActiveMarket({ ticker: latest.marketTicker, closeTime: latest.marketCloseTime, now })) {
     return;
   }
 
@@ -1497,6 +1500,9 @@ function connect() {
 
       clearOrderbook();
       broadcast();
+      // Reuse the cached active ticker after reconnect; do not spend a REST lookup
+      // just to restore WebSocket subscriptions while the contract is still open.
+      if (latest.marketTicker) subscribeMissingMarketChannels(latest.marketTicker);
 
       // Route initial market discovery through the same in-flight guard and
       // exponential backoff used by periodic refresh. A direct getActiveMarket()
