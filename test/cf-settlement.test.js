@@ -33,6 +33,19 @@ test("decodes stringified nested CF payloads and preserves outer index id", () =
   assert.equal(result.finalMinute15m.value, 2.21);
 });
 
+test("preserves averages on the outer envelope when nested data contains the live tick", () => {
+  const tracker = createCfSettlementTracker();
+  tracker.setMarket({ ticker: "KXXRP15M-OUTER", openTime: 100000, strike: 2.1 });
+  const payload = {
+    index_id: "XRPUSD_RTI",
+    avg_60s_data: avg("2.10", 100000),
+    data: { type: "cfbenchmarks_value", time: 100000, id: "XRPUSD_RTI", value: "2.11" }
+  };
+  assert.equal(tracker.ingest(payload, 100000), true);
+  assert.equal(tracker.snapshot(100000).rolling60s.value, 2.1);
+  assert.equal(tracker.snapshot(100000).openingCaptured, true);
+});
+
 test("captures opening average only at the market-open boundary", () => {
   const tracker = createCfSettlementTracker();
   tracker.setMarket({ ticker: "KXXRP15M-TEST", openTime: 100000, strike: 2.1 });
