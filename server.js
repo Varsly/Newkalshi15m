@@ -31,6 +31,7 @@ const { resolveMarketStrike } = require("./lib/market-strike");
 const { createCfSettlementTracker } = require("./lib/cf-settlement");
 const { getMissingMarketChannels } = require("./lib/market-subscription");
 const { canManagePaperExit } = require("./lib/paper-exit-market");
+const { summarizeMarketEvents } = require("./lib/market-event-stats");
 const { createSettlementCheckScheduler } = require("./lib/settlement-check-scheduler");
 const { evaluateResearchChallenger } = require("./lib/research-challenger");
 const { classifyRegime, modelTournament, indicatorCombinationTournament } = require("./lib/model-lab-intelligence");
@@ -646,6 +647,7 @@ function paperStats() {
     else if (trade.pnl < 0) daily[day].losses++;
     daily[day].pnl += Number(trade.pnl || 0);
   }
+  const eventStats = summarizeMarketEvents(closed);
   const outcomeRows = closed.filter(t => Number.isFinite(Number(t.oneMinChangePct)) && t.pnl !== null && t.pnl !== undefined);
   const signalOutcome = ["weak","medium","strong"].map(bucket => {
     const rows = outcomeRows.filter(t => {
@@ -663,7 +665,7 @@ function paperStats() {
     pending: paperJournal.trades.filter(t => t.status === "pending").length,
     settled: closed.filter(t => t.status === "settled").length,
     closedEarly: closed.filter(t => t.status === "closed").length,
-    excludedFromPerformance, performanceSample: closed.length, wins, losses,
+    excludedFromPerformance, performanceSample: closed.length, ...eventStats, wins, losses,
     winRate: closed.length ? wins / closed.length * 100 : null,
     grossPnl: Number(pnl.toFixed(4)),
     feeNote: "Net simulated P/L includes modeled 1¢ slippage and 2¢ fee per contract; market impact not modeled.",
@@ -718,14 +720,16 @@ const selfLearningState = {
 function runSelfLearningCycle() {
   try {
     const model = adaptiveLearning();
-    const completed = paperJournal.trades.filter(t =>
+    const completedTrades = paperJournal.trades.filter(t =>
       (t.status === "settled" || t.status === "closed") &&
       !t.calibrationMode && !t.modeledFill && Number.isFinite(Number(t.pnl))
-    ).length;
+    );
+    const completed = summarizeMarketEvents(completedTrades).independentMarketEvents;
     selfLearningState.model = model;
     selfLearningState.lastRunAt = new Date().toISOString();
     selfLearningState.lastTradeCount = paperJournal.trades.length;
     selfLearningState.completedSamples = completed;
+    selfLearningState.completedTradeRecords = completedTrades.length;
     selfLearningState.cycles++;
     selfLearningState.status = completed < model.minimumSample
       ? "learning from paper outcomes; sample still small"
@@ -733,7 +737,8 @@ function runSelfLearningCycle() {
     selfLearningState.error = null;
     if (completed !== selfLearningState.lastLoggedCompleted) {
       console.log("SELF-LEARNING CYCLE:", JSON.stringify({
-        completedSamples: completed, cycles: selfLearningState.cycles,
+        completedSamples: completed, completedMarketEvents: completed,
+        completedTradeRecords: completedTrades.length, cycles: selfLearningState.cycles,
         profiles: model.profiles, paperOnly: true
       }));
       selfLearningState.lastLoggedCompleted = completed;
@@ -880,7 +885,7 @@ function evaluatePaperEntry() {
       continue;
     }
     const trade = {
-      id:ticker + ":" + profile.id + ":" + Date.now(), ticker, side, contracts:1,
+      id:ticker + ":" + profile.id + ":" + Date.now(), ticker, marketEventId:ticker, side, contracts:1,
       strategyId:profile.id, strategy:profile.label + " · 1m momentum-v3",
       entryPrice:Number(entryPrice.toFixed(4)), quotedAsk:Number(quotedEntry.toFixed(4)), riskAdjustmentPct:10, calibrationMode, modeledFill,
       slippage, fee, enteredAt:new Date().toISOString(), benchmarkAtEntry:price, strike,
