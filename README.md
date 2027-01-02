@@ -28,3 +28,10 @@ Run `npm install`, set the variables in `.env` or your shell, then `npm start`. 
 
 ## Feed caveat
 This is still an API integration prototype. Kalshi authentication, current series ticker/REST endpoint, CF Benchmarks channel/index entitlement and exact subscription schema may need adjustment based on current API docs and account access. The app logs feed errors rather than making up values. It does not place trades. Do not expose the server publicly without authentication/access control, and never commit private keys.
+
+
+## Research update (2027-01-02)
+- CF settlement research is versioned against the opening-minute to final-minute average comparison.
+- Legacy strike-only outcome labels are excluded from the current research scorecards.
+- Atlas paper value calculations include the configured quadratic taker-fee estimate.
+- These changes remain research/paper-only; no live orders are enabled.
