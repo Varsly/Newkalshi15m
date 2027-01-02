@@ -7,6 +7,10 @@ test("does not recover while socket is closed or tick is fresh", () => {
   assert.equal(shouldRecoverCfFeed({readyState:0,openState:1,lastTickAt:1,now:100000}),false);
   assert.equal(shouldRecoverCfFeed({readyState:1,openState:1,lastTickAt:95000,now:100000}),false);
 });
+test("starts recovery before the paper engine freshness cutoff", () => {
+  assert.equal(shouldRecoverCfFeed({readyState:1,openState:1,lastTickAt:100000,now:112000,staleAfterMs:12000}),false);
+  assert.equal(shouldRecoverCfFeed({readyState:1,openState:1,lastTickAt:100000,now:112001,staleAfterMs:12000}),true);
+});
 test("recovers stale CF feed only after cooldown", () => {
   assert.equal(shouldRecoverCfFeed({readyState:1,openState:1,lastTickAt:10000,now:50000}),true);
   assert.equal(shouldRecoverCfFeed({readyState:1,openState:1,lastTickAt:10000,now:50000,lastRecoveryAt:1000}),false);
